@@ -105,3 +105,5 @@ Hal-hal berikut belum ditetapkan secara final oleh pemilik toko dan wajib ditand
 12. Tautan resmi profil media sosial (Instagram, TikTok).
 13. Batas ukuran dan format unggah foto produk di dashboard admin.
 14. Rencana domain, penyedia web hosting, jadwal backup, dan pemeliharaan server.
+
+# 

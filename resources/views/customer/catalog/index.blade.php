@@ -21,6 +21,9 @@
     <div class="grid" style="margin-top:20px">
         @forelse($products as $product)
             <article class="card">
+                @if($product->image_path)
+                    <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($product->image_path) }}" alt="{{ $product->name }}" style="width:100%;height:180px;object-fit:cover;border-radius:10px;margin-bottom:12px">
+                @endif
                 <h2>{{ $product->name }}</h2>
                 <p>{{ $product->category->name }}</p>
                 <p>Rp {{ number_format((float) $product->price, 0, ',', '.') }}</p>

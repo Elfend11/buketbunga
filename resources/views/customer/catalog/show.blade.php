@@ -8,6 +8,15 @@
     </div>
 </section>
 <section class="container" style="padding-top:32px">
+    @if($product->images->isNotEmpty())
+        <div class="grid" style="margin-bottom:24px">
+            @foreach($product->images as $image)
+                <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($image->image_path) }}" alt="{{ $product->name }}" style="width:100%;height:260px;object-fit:cover;border-radius:14px">
+            @endforeach
+        </div>
+    @elseif($product->image_path)
+        <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($product->image_path) }}" alt="{{ $product->name }}" style="width:100%;max-height:420px;object-fit:cover;border-radius:14px;margin-bottom:24px">
+    @endif
     <p>{{ $product->description }}</p>
     <p><strong>Harga dasar: Rp {{ number_format((float) $product->price, 0, ',', '.') }}</strong></p>
 
@@ -19,8 +28,8 @@
                     <legend>{{ $option->name }}{{ $option->is_required ? ' (wajib)' : '' }}</legend>
                     @foreach($option->values as $value)
                         <label>
-                            <input type="{{ $option->type === 'select' ? 'radio' : 'checkbox' }}"
-                                   name="{{ $option->type === 'select' ? 'option_value_ids[]' : 'option_value_ids[]' }}"
+                            <input type="{{ in_array($option->type, ['select', 'radio'], true) ? 'radio' : 'checkbox' }}"
+                                   name="option_value_ids[]"
                                    value="{{ $value->id }}">
                             {{ $value->value_name }}
                             @if((float) $value->additional_price > 0)
@@ -38,9 +47,22 @@
                 </label>
             @endforeach
 
+            <label>
+                Catatan khusus
+                <textarea name="note" maxlength="1000" placeholder="Pesan kartu, warna, atau instruksi khusus"></textarea>
+            </label>
+
             <div>
                 <strong>Estimasi harga: <span data-estimated-total>Rp {{ number_format((float) $product->price, 0, ',', '.') }}</span></strong>
                 <p>Harga akhir dikonfirmasi pemilik melalui WhatsApp.</p>
+                <a class="button" data-whatsapp-link href="{{ $whatsappUrl ?? '#' }}" target="_blank" rel="noopener" @if(!$whatsappUrl)aria-disabled="true"@endif>Pesan via WhatsApp</a>
+                <p data-whatsapp-message class="muted">
+                    @if($hasRequiredOptions && !$whatsappUrl)
+                        Pilih personalisasi wajib sebelum melanjutkan ke WhatsApp.
+                    @elseif(!$whatsappUrl)
+                        Nomor WhatsApp bisnis belum dikonfigurasi.
+                    @endif
+                </p>
             </div>
         </div>
     </form>

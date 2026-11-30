@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Category;
 use App\Models\Product;
 use App\Services\PriceEstimatorService;
+use App\Services\WhatsAppLinkGeneratorService;
 use Illuminate\Http\Request;
 
 class CatalogController extends Controller
@@ -43,7 +44,7 @@ class CatalogController extends Controller
      * Menampilkan Detail Spesifikasi Bunga, Harga, dan Ketersediaan
      * Task ID: ARC-006 / UX-016
      */
-    public function show(string $slug)
+    public function show(string $slug, WhatsAppLinkGeneratorService $whatsapp)
     {
         $product = Product::with([
             'category',
@@ -63,12 +64,30 @@ class CatalogController extends Controller
             ->take(3)
             ->get();
 
-        return view('customer.catalog.show', compact('product', 'relatedProducts'));
+        $hasRequiredOptions = $product->personalizationOptions
+            ->contains(fn ($option) => (bool) $option->is_required);
+
+        $whatsappUrl = $hasRequiredOptions
+            ? null
+            : $whatsapp->generateCatalogOrderLink(
+                $product,
+                [],
+                [],
+                (float) $product->price
+            );
+
+        return view('customer.catalog.show', compact(
+            'product',
+            'relatedProducts',
+            'whatsappUrl',
+            'hasRequiredOptions'
+        ));
     }
 
     public function estimate(
         Request $request,
         PriceEstimatorService $estimator,
+        WhatsAppLinkGeneratorService $whatsapp,
         string $slug
     ) {
         $product = Product::with('category')->where('slug', $slug)->firstOrFail();
@@ -78,13 +97,48 @@ class CatalogController extends Controller
             'option_value_ids.*' => ['integer'],
             'add_on_ids' => ['nullable', 'array'],
             'add_on_ids.*' => ['integer'],
+            'note' => ['nullable', 'string', 'max:1000'],
         ]);
+
+        $product->load(['personalizationOptions.values' => function ($query) {
+            $query->where('is_available', true);
+        }]);
+
+        $selectedOptionValueIds = collect($validated['option_value_ids'] ?? [])
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->all();
+
+        foreach ($product->personalizationOptions as $option) {
+            if (!$option->is_required) {
+                continue;
+            }
+
+            $availableValueIds = $option->values->pluck('id')->map(fn ($id) => (int) $id)->all();
+            if (!array_intersect($selectedOptionValueIds, $availableValueIds)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'option_value_ids' => 'Pilihan "' . $option->name . '" wajib dipilih.',
+                ]);
+            }
+        }
 
         $estimation = $estimator->estimate(
             $product,
             $validated['option_value_ids'] ?? [],
             $validated['add_on_ids'] ?? []
         );
+
+        $optionNames = collect($estimation['option_values'])->pluck('name')->all();
+        $addOnNames = collect($estimation['add_ons'])->pluck('name')->all();
+        $whatsappUrl = $whatsapp->generateCatalogOrderLink(
+            $product,
+            $optionNames,
+            $addOnNames,
+            (float) $estimation['estimated_total'],
+            $validated['note'] ?? null
+        );
+
+        $estimation['whatsapp_url'] = $whatsappUrl;
 
         return response()->json($estimation);
     }

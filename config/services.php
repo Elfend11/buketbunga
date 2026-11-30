@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'bloome' => [
+        'whatsapp_number' => env('BLOOME_WHATSAPP_NUMBER'),
+    ],
 
     /*
     |--------------------------------------------------------------------------

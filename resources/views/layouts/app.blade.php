@@ -17,6 +17,7 @@
             <nav class="main-nav" aria-label="Navigasi utama">
                 <a href="{{ route('home') }}">Beranda</a>
                 <a href="{{ route('catalog.index') }}">Katalog</a>
+                <a href="{{ route('custom.create') }}">Konsultasi Custom</a>
                 <a href="{{ route('static.about') }}">Tentang</a>
                 <a href="{{ route('static.contact') }}">Kontak</a>
             </nav>

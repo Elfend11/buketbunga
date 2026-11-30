@@ -7,6 +7,7 @@ use App\Http\Requests\StoreProductRequest;
 use App\Http\Requests\UpdateProductRequest;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductImage;
 use App\Services\FileUploadSanitizerService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -54,7 +55,7 @@ class AdminProductController extends Controller
 
         $imagePath = $this->fileService->storeImage($request->file('image'), 'products');
 
-        Product::create([
+        $product = Product::create([
             'category_id' => $validated['category_id'],
             'name' => $validated['name'],
             'slug' => Str::slug($validated['name']) . '-' . Str::random(4),
@@ -62,6 +63,12 @@ class AdminProductController extends Controller
             'description' => $validated['description'],
             'image_path' => $imagePath,
             'is_available' => $request->boolean('is_available', true),
+        ]);
+        ProductImage::create([
+            'product_id' => $product->id,
+            'image_path' => $imagePath,
+            'sort_order' => 0,
+            'is_primary' => true,
         ]);
 
         return redirect()->route('admin.products.index')
@@ -84,6 +91,21 @@ class AdminProductController extends Controller
             // Hapus gambar lama
             $this->fileService->deleteImage($product->image_path);
             $product->image_path = $this->fileService->storeImage($request->file('image'), 'products');
+            $primaryImage = $product->images()->where('is_primary', true)->first();
+            if ($primaryImage) {
+                $this->fileService->deleteImage($primaryImage->image_path);
+                $primaryImage->update([
+                    'image_path' => $product->image_path,
+                    'sort_order' => 0,
+                ]);
+            } else {
+                ProductImage::create([
+                    'product_id' => $product->id,
+                    'image_path' => $product->image_path,
+                    'sort_order' => 0,
+                    'is_primary' => true,
+                ]);
+            }
         }
 
         $product->update([
@@ -111,17 +133,63 @@ class AdminProductController extends Controller
         return back()->with('success', "Status produk [{$product->name}] diubah menjadi {$statusLabel}.");
     }
 
+    public function storeGalleryImage(Request $request, int $id)
+    {
+        $product = Product::findOrFail($id);
+        $request->validate([
+            'image' => ['required', 'file', 'mimes:jpeg,jpg,png,webp', 'max:3072'],
+            'is_primary' => ['nullable', 'boolean'],
+        ]);
+
+        $path = $this->fileService->storeImage($request->file('image'), 'products/gallery');
+        $makePrimary = $request->boolean('is_primary');
+
+        if ($makePrimary) {
+            $product->images()->update(['is_primary' => false]);
+            $product->image_path = $path;
+            $product->save();
+        }
+
+        ProductImage::create([
+            'product_id' => $product->id,
+            'image_path' => $path,
+            'sort_order' => $product->images()->count(),
+            'is_primary' => $makePrimary,
+        ]);
+
+        return back()->with('success', 'Foto galeri berhasil ditambahkan.');
+    }
+
+    public function destroyGalleryImage(int $id, int $imageId)
+    {
+        $product = Product::findOrFail($id);
+        $image = $product->images()->whereKey($imageId)->firstOrFail();
+        $wasPrimary = $image->is_primary;
+        $this->fileService->deleteImage($image->image_path);
+        $image->delete();
+
+        if ($wasPrimary) {
+            $fallback = $product->images()->orderBy('sort_order')->first();
+            if ($fallback) {
+                $fallback->update(['is_primary' => true]);
+                $product->update(['image_path' => $fallback->image_path]);
+            } else {
+                $product->update(['image_path' => null]);
+            }
+        }
+
+        return back()->with('success', 'Foto galeri berhasil dihapus.');
+    }
+
     /**
-     * Menghapus Produk (Dibatasi jika ada riwayat pesanan)
+     * Menghapus produk dari katalog.
      */
     public function destroy(int $id)
     {
-        $product = Product::withCount('orderDetails')->findOrFail($id);
-
-        if ($product->order_details_count > 0) {
-            return back()->with('error', 'Produk ini tidak dapat dihapus karena memiliki riwayat transaksi pemesanan. Anda dapat mengubah statusnya menjadi Habis.');
+        $product = Product::findOrFail($id);
+        foreach ($product->images as $galleryImage) {
+            $this->fileService->deleteImage($galleryImage->image_path);
         }
-
         $this->fileService->deleteImage($product->image_path);
         $product->delete();
 
