@@ -79,10 +79,8 @@ Options -ExecCGI
 
 Untuk web server Nginx:
 ```nginx
-location ^~ /storage/ {
-    location ~ \.(php|phar|phtml)$ {
-        deny all;
-    }
+location ~* ^/storage/.*\.(?:php[0-9]*|phtml|phar)(?:/|$) {
+    deny all;
 }
 ```
 
