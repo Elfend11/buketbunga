@@ -1,6 +1,6 @@
 @extends('layouts.admin')
 @section('content')
-<h1>Personalisasi</h1>
+<div class="admin-toolbar"><h1>Personalisasi</h1></div>
 <form class="form-grid" method="POST" action="{{ route('admin.personalization.store') }}">
 @csrf
 <label>Nama opsi<input name="name" required></label>

@@ -37,7 +37,7 @@ class WhatsAppLinkGeneratorService
         $lines = [
             'Halo BLOOMÉ Samarinda!',
             '',
-            'Saya tertarik memesan buket:',
+            'Saya tertarik dengan buket:',
             "*{$product->name}*",
             'Estimasi harga: Rp ' . number_format($estimatedTotal, 0, ',', '.'),
         ];
@@ -59,7 +59,7 @@ class WhatsAppLinkGeneratorService
     {
         $phone = $this->getDestinationPhone();
         if (!$phone) return null;
-        $message = "Halo BLOOMÉ Samarinda! 🌸\n\n"
+        $message = "Halo BLOOMÉ Samarinda!\n\n"
             . "Saya ingin berkonsultasi untuk rancangan buket custom.\n"
             . "Mohon bantu membahas desain, ketersediaan, dan estimasi harga.\n\nTerima kasih.";
         return 'https://wa.me/' . $phone . '?text=' . urlencode($message);

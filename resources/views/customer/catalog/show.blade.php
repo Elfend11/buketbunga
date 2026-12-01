@@ -1,41 +1,69 @@
 @extends('layouts.app')
 
 @section('content')
-<section class="page-header">
-    <div class="container">
-        <h1>{{ $product->name }}</h1>
-        <p>{{ $product->category->name }}</p>
+<section class="container detail-layout">
+    <div>
+        @php
+            $galleryImages = $product->images;
+            $primaryImage = $galleryImages->first(fn ($image) => $image->is_primary) ?? $galleryImages->first();
+        @endphp
+        @if($primaryImage)
+            <div class="gallery-main">
+                <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($primaryImage->image_path) }}" alt="{{ $product->name }}">
+            </div>
+            @if($galleryImages->count() > 1)
+                <div class="gallery-thumbnails">
+                    @foreach($galleryImages as $image)
+                        <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($image->image_path) }}" alt="Galeri {{ $product->name }}">
+                    @endforeach
+                </div>
+            @endif
+        @elseif($product->image_path)
+            <div class="gallery-main">
+                <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($product->image_path) }}" alt="{{ $product->name }}">
+            </div>
+        @else
+            <div class="gallery-fallback" role="img" aria-label="Foto {{ $product->name }} belum tersedia">
+                <span>BLOOMÉ</span>
+                <small>Foto belum tersedia</small>
+            </div>
+        @endif
     </div>
-</section>
-<section class="container" style="padding-top:32px">
-    @if($product->images->isNotEmpty())
-        <div class="grid" style="margin-bottom:24px">
-            @foreach($product->images as $image)
-                <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($image->image_path) }}" alt="{{ $product->name }}" style="width:100%;height:260px;object-fit:cover;border-radius:14px">
-            @endforeach
-        </div>
-    @elseif($product->image_path)
-        <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($product->image_path) }}" alt="{{ $product->name }}" style="width:100%;max-height:420px;object-fit:cover;border-radius:14px;margin-bottom:24px">
-    @endif
-    <p>{{ $product->description }}</p>
-    <p><strong>Harga dasar: Rp {{ number_format((float) $product->price, 0, ',', '.') }}</strong></p>
+    <div class="detail-summary">
+        <span class="detail-category">{{ $product->category->name }}</span>
+        <h1>{{ $product->name }}</h1>
+        <div class="detail-price">Rp {{ number_format((float) $product->price, 0, ',', '.') }}</div>
+        @if($product->description)
+            <p class="detail-description">{{ $product->description }}</p>
+        @endif
 
-    <form data-estimator-form action="{{ route('catalog.estimate', $product->slug) }}" method="POST">
-        @csrf
-        <div class="form-grid">
+        <form class="form-grid" data-estimator-form action="{{ route('catalog.estimate', $product->slug) }}" method="POST">
+            @csrf
             @foreach($product->personalizationOptions as $option)
                 <fieldset>
                     <legend>{{ $option->name }}{{ $option->is_required ? ' (wajib)' : '' }}</legend>
                     @foreach($option->values as $value)
-                        <label>
-                            <input type="{{ in_array($option->type, ['select', 'radio'], true) ? 'radio' : 'checkbox' }}"
-                                   name="option_value_ids[]"
-                                   value="{{ $value->id }}">
-                            {{ $value->value_name }}
-                            @if((float) $value->additional_price > 0)
-                                (+Rp {{ number_format((float) $value->additional_price, 0, ',', '.') }})
-                            @endif
-                        </label>
+                        @if(in_array($option->type, ['select', 'radio'], true))
+                            <label class="choice-row">
+                                <input type="radio"
+                                       name="option_value_ids[{{ $option->id }}]"
+                                       value="{{ $value->id }}">
+                                <span>{{ $value->value_name }}</span>
+                                @if((float) $value->additional_price > 0)
+                                    <small>+Rp {{ number_format((float) $value->additional_price, 0, ',', '.') }}</small>
+                                @endif
+                            </label>
+                        @else
+                            <label class="choice-row">
+                                <input type="checkbox"
+                                       name="option_value_ids[]"
+                                       value="{{ $value->id }}">
+                                <span>{{ $value->value_name }}</span>
+                                @if((float) $value->additional_price > 0)
+                                    <small>+Rp {{ number_format((float) $value->additional_price, 0, ',', '.') }}</small>
+                                @endif
+                            </label>
+                        @endif
                     @endforeach
                 </fieldset>
             @endforeach
@@ -52,11 +80,12 @@
                 <textarea name="note" maxlength="1000" placeholder="Pesan kartu, warna, atau instruksi khusus"></textarea>
             </label>
 
-            <div>
-                <strong>Estimasi harga: <span data-estimated-total>Rp {{ number_format((float) $product->price, 0, ',', '.') }}</span></strong>
+            <div class="estimate-panel">
+                <div class="estimate-price"><span>Estimasi harga</span><span data-estimated-total>Rp {{ number_format((float) $product->price, 0, ',', '.') }}</span></div>
                 <p>Harga akhir dikonfirmasi pemilik melalui WhatsApp.</p>
                 <a class="button" data-whatsapp-link href="{{ $whatsappUrl ?? '#' }}" target="_blank" rel="noopener" @if(!$whatsappUrl)aria-disabled="true"@endif>Pesan via WhatsApp</a>
-                <p data-whatsapp-message class="muted">
+                <button class="button button-secondary" type="button" data-estimator-retry hidden>Coba lagi</button>
+                <p data-whatsapp-message class="muted" role="status" aria-live="polite" aria-atomic="true">
                     @if($hasRequiredOptions && !$whatsappUrl)
                         Pilih personalisasi wajib sebelum melanjutkan ke WhatsApp.
                     @elseif(!$whatsappUrl)
@@ -64,7 +93,28 @@
                     @endif
                 </p>
             </div>
-        </div>
-    </form>
+        </form>
+    </div>
 </section>
+
+@if($relatedProducts->isNotEmpty())
+<section class="section">
+    <div class="container">
+        <div class="section-heading"><div><span class="eyebrow">Pilihan serupa</span><h2>Buket lainnya</h2></div></div>
+        <div class="product-grid">
+            @foreach($relatedProducts as $related)
+                <article class="product-card">
+                    <a class="product-image" href="{{ route('catalog.show', $related->slug) }}">
+                        @if($related->image_path)<img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($related->image_path) }}" alt="{{ $related->name }}">@else<span class="product-image-fallback">BLOOMÉ</span>@endif
+                    </a>
+                    <div class="product-card-body">
+                        <h3><a href="{{ route('catalog.show', $related->slug) }}">{{ $related->name }}</a></h3>
+                        <div class="product-meta"><span class="product-category">{{ $related->category->name }}</span><span class="product-price">Rp {{ number_format((float) $related->price, 0, ',', '.') }}</span></div>
+                    </div>
+                </article>
+            @endforeach
+        </div>
+    </div>
+</section>
+@endif
 @endsection

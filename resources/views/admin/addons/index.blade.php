@@ -1,6 +1,6 @@
 @extends('layouts.admin')
 @section('content')
-<h1>Add-on</h1>
+<div class="admin-toolbar"><h1>Add-on</h1></div>
 <form class="form-grid" method="POST" action="{{ route('admin.addons.store') }}">
 @csrf
 <label>Nama<input name="name" required></label>

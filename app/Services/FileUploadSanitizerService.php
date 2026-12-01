@@ -3,9 +3,10 @@
 namespace App\Services;
 
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
+use RuntimeException;
 
 class FileUploadSanitizerService
 {
@@ -26,28 +27,46 @@ class FileUploadSanitizerService
         // 2. Validasi MIME Type Biner
         $mime = $file->getMimeType();
         if (!in_array($mime, self::ALLOWED_MIME_TYPES, true)) {
-            throw new InvalidArgumentException("Format berkas [{$mime}] tidak didukung. Hanya format JPG dan PNG yang diperbolehkan.");
+            throw new InvalidArgumentException("Format berkas [{$mime}] tidak didukung. Hanya format JPG, PNG, dan WebP yang diperbolehkan.");
         }
 
         // 3. Sanitasi Nama Berkas dengan UUID v4
-        $extension = $file->getClientOriginalExtension() ?: 'jpg';
-        $fileName = Str::uuid()->toString() . '.' . strtolower($extension);
+        $extension = match ($mime) {
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            default => throw new InvalidArgumentException('Unsupported image MIME type.'),
+        };
+        $fileName = Str::uuid()->toString() . '.' . $extension;
 
         // 4. Simpan ke storage/app/public/{subfolder}
         $storedPath = $file->storeAs($subfolder, $fileName, 'public');
+        if (!is_string($storedPath) || $storedPath === '') {
+            throw new RuntimeException('Gagal menyimpan gambar ke penyimpanan.');
+        }
 
         return $storedPath;
     }
 
     /**
-     * Menghapus berkas jika terjadi rollback transaksi
+     * Menghapus berkas setelah referensi database-nya dihapus.
      */
     public function deleteImage(?string $path): bool
     {
-        if ($path && Storage::disk('public')->exists($path)) {
-            return Storage::disk('public')->delete($path);
+        if (!$path) {
+            return false;
         }
-        return false;
+
+        $disk = Storage::disk('public');
+        if (!$disk->exists($path)) {
+            return false;
+        }
+
+        if (!$disk->delete($path)) {
+            throw new RuntimeException('Gagal menghapus gambar dari penyimpanan.');
+        }
+
+        return true;
     }
 }
 

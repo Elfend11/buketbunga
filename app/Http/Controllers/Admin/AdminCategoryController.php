@@ -30,6 +30,7 @@ class AdminCategoryController extends Controller
             'name' => $request->name,
             'slug' => Str::slug($request->name),
             'description' => $request->description,
+            'is_active' => true,
         ]);
 
         return back()->with('success', 'Kategori baru berhasil ditambahkan!');
@@ -42,12 +43,14 @@ class AdminCategoryController extends Controller
         $request->validate([
             'name' => ['required', 'string', 'max:100', 'unique:categories,name,' . $id],
             'description' => ['nullable', 'string', 'max:500'],
+            'is_active' => ['nullable', 'boolean'],
         ]);
 
         $category->update([
             'name' => $request->name,
             'slug' => Str::slug($request->name),
             'description' => $request->description,
+            'is_active' => $request->boolean('is_active'),
         ]);
 
         return back()->with('success', 'Kategori berhasil diperbarui!');

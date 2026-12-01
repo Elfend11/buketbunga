@@ -1,10 +1,11 @@
 @extends('layouts.app')
 @section('content')
-<section class="page-header"><div class="container"><h1>Kontak</h1></div></section>
-<section class="container" style="padding-top:32px">
-    @if($contact['address'])<p><strong>Alamat:</strong> {{ $contact['address'] }}</p>@endif
-    @if($contact['hours'])<p><strong>Jam operasional:</strong> {{ $contact['hours'] }}</p>@endif
-    @if($contact['whatsapp'])<p><strong>WhatsApp:</strong> {{ $contact['whatsapp'] }}</p>@endif
-    @if(!$contact['address'] && !$contact['hours'])<p>Informasi kontak resmi belum dikonfigurasi.</p>@endif
+<section class="page-header"><div class="container"><span class="eyebrow">Hubungi butik</span><h1>Kontak BLOOMÉ</h1><p>Informasi berikut diambil dari pengaturan resmi yang dikelola pemilik.</p></div></section>
+<section class="container section">
+    <div class="info-grid">
+        <article class="info-item"><h3>Alamat</h3><p>{{ $contact['address'] ?: 'Belum dikonfigurasi' }}</p></article>
+        <article class="info-item"><h3>Jam operasional</h3><p>{{ $contact['hours'] ?: 'Belum dikonfigurasi' }}</p></article>
+        <article class="info-item"><h3>WhatsApp</h3><p>{{ $contact['whatsapp'] ?: 'Belum dikonfigurasi' }}</p></article>
+    </div>
 </section>
 @endsection

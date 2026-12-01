@@ -16,9 +16,9 @@ class CatalogController extends Controller
      */
     public function index(Request $request)
     {
-        $categories = Category::all();
+        $categories = Category::active()->orderBy('name')->get();
 
-        $query = Product::with('category');
+        $query = Product::visibleInCatalog()->with('category');
 
         // Filter berdasarkan kategori
         if ($request->filled('kategori')) {
@@ -55,10 +55,10 @@ class CatalogController extends Controller
             'addOns' => function ($query) {
                 $query->where('is_available', true);
             },
-        ])->where('slug', $slug)->firstOrFail();
+        ])->visibleInCatalog()->where('slug', $slug)->firstOrFail();
 
         // 3 rekomendasi buket serupa dari kategori yang sama
-        $relatedProducts = Product::available()
+        $relatedProducts = Product::visibleInCatalog()
             ->where('category_id', $product->category_id)
             ->where('id', '!=', $product->id)
             ->take(3)
@@ -90,11 +90,10 @@ class CatalogController extends Controller
         WhatsAppLinkGeneratorService $whatsapp,
         string $slug
     ) {
-        $product = Product::with('category')->where('slug', $slug)->firstOrFail();
+        $product = Product::visibleInCatalog()->with('category')->where('slug', $slug)->firstOrFail();
 
         $validated = $request->validate([
             'option_value_ids' => ['nullable', 'array'],
-            'option_value_ids.*' => ['integer'],
             'add_on_ids' => ['nullable', 'array'],
             'add_on_ids.*' => ['integer'],
             'note' => ['nullable', 'string', 'max:1000'],
@@ -105,6 +104,8 @@ class CatalogController extends Controller
         }]);
 
         $selectedOptionValueIds = collect($validated['option_value_ids'] ?? [])
+            ->flatten()
+            ->filter(fn ($id) => is_numeric($id))
             ->map(fn ($id) => (int) $id)
             ->unique()
             ->all();
@@ -124,7 +125,7 @@ class CatalogController extends Controller
 
         $estimation = $estimator->estimate(
             $product,
-            $validated['option_value_ids'] ?? [],
+            $selectedOptionValueIds,
             $validated['add_on_ids'] ?? []
         );
 

@@ -1,11 +1,11 @@
 @extends('layouts.admin')
 @section('content')
-<h1>Dashboard</h1>
-<div class="grid">
-    <article class="card"><h2>{{ $stats['categories'] }}</h2><p>Kategori</p></article>
-    <article class="card"><h2>{{ $stats['products'] }}</h2><p>Produk</p></article>
-    <article class="card"><h2>{{ $stats['available_products'] }}</h2><p>Produk tersedia</p></article>
-    <article class="card"><h2>{{ $stats['personalization_options'] }}</h2><p>Opsi personalisasi</p></article>
-    <article class="card"><h2>{{ $stats['add_ons'] }}</h2><p>Add-on</p></article>
+<div class="admin-toolbar"><h1>Ringkasan butik</h1></div>
+<div class="stat-grid">
+    <article class="stat-card"><strong>{{ $stats['categories'] }}</strong><span>Kategori</span></article>
+    <article class="stat-card"><strong>{{ $stats['products'] }}</strong><span>Produk</span></article>
+    <article class="stat-card"><strong>{{ $stats['available_products'] }}</strong><span>Produk tersedia</span></article>
+    <article class="stat-card"><strong>{{ $stats['personalization_options'] }}</strong><span>Opsi personalisasi</span></article>
+    <article class="stat-card"><strong>{{ $stats['add_ons'] }}</strong><span>Add-on</span></article>
 </div>
 @endsection

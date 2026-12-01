@@ -10,6 +10,8 @@ use App\Models\Product;
 use App\Models\ProductImage;
 use App\Services\FileUploadSanitizerService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Throwable;
 use Illuminate\Support\Str;
 
 class AdminProductController extends Controller
@@ -52,24 +54,30 @@ class AdminProductController extends Controller
     public function store(StoreProductRequest $request)
     {
         $validated = $request->validated();
-
         $imagePath = $this->fileService->storeImage($request->file('image'), 'products');
 
-        $product = Product::create([
-            'category_id' => $validated['category_id'],
-            'name' => $validated['name'],
-            'slug' => Str::slug($validated['name']) . '-' . Str::random(4),
-            'price' => $validated['price'],
-            'description' => $validated['description'],
-            'image_path' => $imagePath,
-            'is_available' => $request->boolean('is_available', true),
-        ]);
-        ProductImage::create([
-            'product_id' => $product->id,
-            'image_path' => $imagePath,
-            'sort_order' => 0,
-            'is_primary' => true,
-        ]);
+        try {
+            DB::transaction(function () use ($validated, $request, $imagePath): void {
+                $product = Product::create([
+                    'category_id' => $validated['category_id'],
+                    'name' => $validated['name'],
+                    'slug' => Str::slug($validated['name']) . '-' . Str::random(4),
+                    'price' => $validated['price'],
+                    'description' => $validated['description'],
+                    'image_path' => $imagePath,
+                    'is_available' => $request->boolean('is_available'),
+                ]);
+                ProductImage::create([
+                    'product_id' => $product->id,
+                    'image_path' => $imagePath,
+                    'sort_order' => 0,
+                    'is_primary' => true,
+                ]);
+            });
+        } catch (Throwable $exception) {
+            $this->cleanupUnreferencedImages([$imagePath]);
+            throw $exception;
+        }
 
         return redirect()->route('admin.products.index')
             ->with('success', 'Produk buket bunga baru berhasil ditambahkan!');
@@ -84,40 +92,77 @@ class AdminProductController extends Controller
 
     public function update(UpdateProductRequest $request, int $id)
     {
-        $product = Product::findOrFail($id);
         $validated = $request->validated();
+        $newImagePath = $request->hasFile('image')
+            ? $this->fileService->storeImage($request->file('image'), 'products')
+            : null;
+        $oldImagePaths = [];
 
-        if ($request->hasFile('image')) {
-            // Hapus gambar lama
-            $this->fileService->deleteImage($product->image_path);
-            $product->image_path = $this->fileService->storeImage($request->file('image'), 'products');
-            $primaryImage = $product->images()->where('is_primary', true)->first();
-            if ($primaryImage) {
-                $this->fileService->deleteImage($primaryImage->image_path);
-                $primaryImage->update([
-                    'image_path' => $product->image_path,
-                    'sort_order' => 0,
+        try {
+            DB::transaction(function () use ($id, $validated, $request, $newImagePath, &$oldImagePaths): void {
+                $product = Product::query()->lockForUpdate()->findOrFail($id);
+
+                if ($newImagePath !== null) {
+                    $oldImagePaths[] = $product->image_path;
+                    $images = ProductImage::query()
+                        ->where('product_id', $product->id)
+                        ->orderBy('sort_order')
+                        ->orderBy('id')
+                        ->lockForUpdate()
+                        ->get();
+                    $primaryImage = $images->first(fn (ProductImage $image) => $image->is_primary);
+
+                    if ($primaryImage) {
+                        $oldImagePaths[] = $primaryImage->image_path;
+                    }
+
+                    if ($primaryImage) {
+                        ProductImage::query()
+                            ->where('product_id', $product->id)
+                            ->where('id', '!=', $primaryImage->id)
+                            ->update(['is_primary' => false]);
+                        $primaryImage->image_path = $newImagePath;
+                        $primaryImage->sort_order = 0;
+                        $primaryImage->is_primary = true;
+                        $primaryImage->save();
+                    } else {
+                        ProductImage::query()
+                            ->where('product_id', $product->id)
+                            ->update(['is_primary' => false]);
+                        ProductImage::create([
+                            'product_id' => $product->id,
+                            'image_path' => $newImagePath,
+                            'sort_order' => 0,
+                            'is_primary' => true,
+                        ]);
+                    }
+
+                    $product->image_path = $newImagePath;
+                }
+
+                $product->fill([
+                    'category_id' => $validated['category_id'],
+                    'name' => $validated['name'],
+                    'price' => $validated['price'],
+                    'description' => $validated['description'],
+                    'is_available' => $request->boolean('is_available'),
                 ]);
-            } else {
-                ProductImage::create([
-                    'product_id' => $product->id,
-                    'image_path' => $product->image_path,
-                    'sort_order' => 0,
-                    'is_primary' => true,
-                ]);
+                $product->save();
+            });
+        } catch (Throwable $exception) {
+            if ($newImagePath !== null) {
+                $this->cleanupUnreferencedImages([$newImagePath]);
             }
+
+            throw $exception;
         }
 
-        $product->update([
-            'category_id' => $validated['category_id'],
-            'name' => $validated['name'],
-            'price' => $validated['price'],
-            'description' => $validated['description'],
-            'is_available' => $request->boolean('is_available', true),
-        ]);
+        $cleanupFailed = $this->cleanupUnreferencedImages($oldImagePaths);
+        $response = redirect()->route('admin.products.index');
 
-        return redirect()->route('admin.products.index')
-            ->with('success', 'Data produk buket bunga berhasil diperbarui!');
+        return $cleanupFailed
+            ? $response->with('warning', 'Produk diperbarui, tetapi sebagian foto lama belum dapat dibersihkan.')
+            : $response->with('success', 'Data produk buket bunga berhasil diperbarui!');
     }
 
     /**
@@ -135,7 +180,6 @@ class AdminProductController extends Controller
 
     public function storeGalleryImage(Request $request, int $id)
     {
-        $product = Product::findOrFail($id);
         $request->validate([
             'image' => ['required', 'file', 'mimes:jpeg,jpg,png,webp', 'max:3072'],
             'is_primary' => ['nullable', 'boolean'],
@@ -144,41 +188,80 @@ class AdminProductController extends Controller
         $path = $this->fileService->storeImage($request->file('image'), 'products/gallery');
         $makePrimary = $request->boolean('is_primary');
 
-        if ($makePrimary) {
-            $product->images()->update(['is_primary' => false]);
-            $product->image_path = $path;
-            $product->save();
-        }
+        try {
+            DB::transaction(function () use ($id, $path, $makePrimary): void {
+                $product = Product::query()->lockForUpdate()->findOrFail($id);
+                $sortOrder = ProductImage::query()->where('product_id', $product->id)->count();
 
-        ProductImage::create([
-            'product_id' => $product->id,
-            'image_path' => $path,
-            'sort_order' => $product->images()->count(),
-            'is_primary' => $makePrimary,
-        ]);
+                if ($makePrimary) {
+                    ProductImage::query()
+                        ->where('product_id', $product->id)
+                        ->update(['is_primary' => false]);
+                    $product->image_path = $path;
+                    $product->save();
+                }
+
+                ProductImage::create([
+                    'product_id' => $product->id,
+                    'image_path' => $path,
+                    'sort_order' => $sortOrder,
+                    'is_primary' => $makePrimary,
+                ]);
+            });
+        } catch (Throwable $exception) {
+            $this->cleanupUnreferencedImages([$path]);
+            throw $exception;
+        }
 
         return back()->with('success', 'Foto galeri berhasil ditambahkan.');
     }
 
     public function destroyGalleryImage(int $id, int $imageId)
     {
-        $product = Product::findOrFail($id);
-        $image = $product->images()->whereKey($imageId)->firstOrFail();
-        $wasPrimary = $image->is_primary;
-        $this->fileService->deleteImage($image->image_path);
-        $image->delete();
+        $removedImagePath = null;
 
-        if ($wasPrimary) {
-            $fallback = $product->images()->orderBy('sort_order')->first();
-            if ($fallback) {
-                $fallback->update(['is_primary' => true]);
-                $product->update(['image_path' => $fallback->image_path]);
-            } else {
-                $product->update(['image_path' => null]);
+        DB::transaction(function () use ($id, $imageId, &$removedImagePath): void {
+            $product = Product::query()->lockForUpdate()->findOrFail($id);
+            $image = ProductImage::query()
+                ->where('product_id', $product->id)
+                ->whereKey($imageId)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $removedImagePath = $image->image_path;
+
+            if ($image->is_primary) {
+                $fallback = ProductImage::query()
+                    ->where('product_id', $product->id)
+                    ->where('id', '!=', $image->id)
+                    ->orderBy('sort_order')
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->first();
+
+                ProductImage::query()
+                    ->where('product_id', $product->id)
+                    ->update(['is_primary' => false]);
+
+                if ($fallback) {
+                    $fallback->is_primary = true;
+                    $fallback->save();
+                    $product->image_path = $fallback->image_path;
+                } else {
+                    $product->image_path = null;
+                }
+
+                $product->save();
             }
-        }
 
-        return back()->with('success', 'Foto galeri berhasil dihapus.');
+            $image->delete();
+        });
+
+        $cleanupFailed = $this->cleanupUnreferencedImages([$removedImagePath]);
+        $response = back();
+
+        return $cleanupFailed
+            ? $response->with('warning', 'Foto dihapus, tetapi berkas lama belum dapat dibersihkan.')
+            : $response->with('success', 'Foto galeri berhasil dihapus.');
     }
 
     /**
@@ -186,15 +269,50 @@ class AdminProductController extends Controller
      */
     public function destroy(int $id)
     {
-        $product = Product::findOrFail($id);
-        foreach ($product->images as $galleryImage) {
-            $this->fileService->deleteImage($galleryImage->image_path);
-        }
-        $this->fileService->deleteImage($product->image_path);
-        $product->delete();
+        $imagePaths = [];
 
-        return redirect()->route('admin.products.index')
-            ->with('success', 'Produk buket bunga berhasil dihapus.');
+        DB::transaction(function () use ($id, &$imagePaths): void {
+            $product = Product::query()->lockForUpdate()->findOrFail($id);
+            $imagePaths = ProductImage::query()
+                ->where('product_id', $product->id)
+                ->lockForUpdate()
+                ->pluck('image_path')
+                ->all();
+            $imagePaths[] = $product->image_path;
+
+            ProductImage::query()->where('product_id', $product->id)->delete();
+            $product->delete();
+        });
+
+        $cleanupFailed = $this->cleanupUnreferencedImages($imagePaths);
+        $response = redirect()->route('admin.products.index');
+
+        return $cleanupFailed
+            ? $response->with('warning', 'Produk dihapus, tetapi sebagian foto belum dapat dibersihkan.')
+            : $response->with('success', 'Produk buket bunga berhasil dihapus.');
+    }
+
+    private function cleanupUnreferencedImages(array $paths): bool
+    {
+        $cleanupFailed = false;
+
+        foreach (array_unique(array_filter($paths)) as $path) {
+            try {
+                if (
+                    Product::query()->where('image_path', $path)->exists()
+                    || ProductImage::query()->where('image_path', $path)->exists()
+                ) {
+                    continue;
+                }
+
+                $this->fileService->deleteImage($path);
+            } catch (Throwable $exception) {
+                report($exception);
+                $cleanupFailed = true;
+            }
+        }
+
+        return $cleanupFailed;
     }
 }
 
