@@ -22,6 +22,175 @@ class FoundationRepairTest extends TestCase
         $this->get('/')->assertOk();
     }
 
+    public function test_home_and_catalog_render_labeled_demo_photography(): void
+    {
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('images/demo/flowers/buket-pastel.webp', false)
+            ->assertSee('images/demo/flowers/tulip-closeup.webp', false)
+            ->assertSee('images/demo/flowers/mixed-rose-bouquet.webp', false)
+            ->assertSee('Foto demonstrasi');
+
+        $this->get('/katalog')
+            ->assertOk()
+            ->assertSee('images/demo/flowers/buket-pastel.webp', false)
+            ->assertSee('images/demo/flowers/tulip-bouquet.webp', false)
+            ->assertSee('images/demo/flowers/mixed-rose-bouquet.webp', false)
+            ->assertSee('Foto demonstrasi');
+    }
+
+    public function test_customer_copy_uses_florist_identity(): void
+    {
+        $this->get(route('static.about'))
+            ->assertOk()
+            ->assertSee('florist di Samarinda')
+            ->assertDontSee('butik', false);
+
+        $this->get(route('static.contact'))
+            ->assertOk()
+            ->assertSee('Hubungi toko bunga BLOOMÉ')
+            ->assertDontSee('butik', false);
+    }
+
+    public function test_local_empty_catalog_renders_non_persistent_demo_products_with_filters_and_sorting(): void
+    {
+        config([
+            'app.env' => 'local',
+            'catalog.demo_enabled' => true,
+        ]);
+
+        $this->get('/katalog')
+            ->assertOk()
+            ->assertSee('MODE DEMO LOKAL')
+            ->assertSee('2 rangkaian')
+            ->assertSee('DEMO · contoh')
+            ->assertSee('Mawar Merona Elegance')
+            ->assertSee('Pastel Dream Bouquet')
+            ->assertSee('images/demo/flowers/mawar-merah.webp', false)
+            ->assertSee('images/demo/flowers/buket-pastel.webp', false)
+            ->assertDontSee(route('catalog.show', 'mawar-merona-elegance'), false);
+
+        $this->get('/katalog?sort=termurah')
+            ->assertOk()
+            ->assertSeeInOrder(['Mawar Merona Elegance', 'Pastel Dream Bouquet']);
+
+        $this->get('/katalog?sort=termahal')
+            ->assertOk()
+            ->assertSeeInOrder(['Pastel Dream Bouquet', 'Mawar Merona Elegance']);
+
+        $this->get('/katalog?kategori=buket-bunga')
+            ->assertOk()
+            ->assertSee('2 rangkaian');
+
+        $this->get('/katalog?kategori=buket-snack')
+            ->assertOk()
+            ->assertSee('0 rangkaian')
+            ->assertDontSee('Mawar Merona Elegance');
+
+        $this->assertDatabaseCount('products', 0);
+    }
+
+    public function test_local_demo_catalog_yields_to_real_products_and_can_be_disabled(): void
+    {
+        config([
+            'app.env' => 'local',
+            'catalog.demo_enabled' => true,
+        ]);
+
+        $category = Category::create([
+            'name' => 'Buket Bunga',
+            'slug' => 'buket-bunga',
+            'description' => null,
+            'is_active' => true,
+        ]);
+        Product::create([
+            'category_id' => $category->id,
+            'name' => 'Rangkaian Pemilik',
+            'slug' => 'rangkaian-pemilik',
+            'price' => 275000,
+            'description' => 'Data produk yang tersimpan.',
+            'image_path' => null,
+            'is_available' => true,
+        ]);
+
+        $this->get('/katalog')
+            ->assertOk()
+            ->assertSee('1 rangkaian')
+            ->assertSee('Rangkaian Pemilik')
+            ->assertDontSee('MODE DEMO LOKAL')
+            ->assertDontSee('DEMO · contoh');
+
+        $this->assertDatabaseCount('products', 1);
+    }
+
+    public function test_demo_catalog_requires_local_environment_and_enabled_config(): void
+    {
+        config([
+            'app.env' => 'local',
+            'catalog.demo_enabled' => false,
+        ]);
+
+        $this->get('/katalog')
+            ->assertOk()
+            ->assertSee('0 rangkaian')
+            ->assertDontSee('Mawar Merona Elegance');
+
+        config([
+            'app.env' => 'production',
+            'catalog.demo_enabled' => true,
+        ]);
+
+        $this->get('/katalog')
+            ->assertOk()
+            ->assertSee('0 rangkaian')
+            ->assertDontSee('Pastel Dream Bouquet');
+    }
+
+    public function test_catalog_product_demo_image_uses_local_asset_and_label(): void
+    {
+        $category = Category::create([
+            'name' => 'Buket Bunga',
+            'slug' => 'buket-bunga-demo-images',
+            'description' => null,
+            'is_active' => true,
+        ]);
+        Product::create([
+            'category_id' => $category->id,
+            'name' => 'Mawar Merona Elegance',
+            'slug' => 'mawar-merona-elegance',
+            'price' => 185000,
+            'description' => 'Contoh rangkaian untuk pengujian.',
+            'image_path' => 'demo/flowers/mawar-merah.webp',
+            'is_available' => true,
+        ]);
+
+        $this->get('/katalog')
+            ->assertOk()
+            ->assertSee('images/demo/flowers/mawar-merah.webp', false)
+            ->assertSee('Foto demonstrasi');
+
+        $this->get(route('catalog.show', 'mawar-merona-elegance'))
+            ->assertOk()
+            ->assertSee('images/demo/flowers/mawar-merah.webp', false)
+            ->assertSee('images/demo/flowers/mixed-rose-bouquet.webp', false)
+            ->assertSee('Foto demonstrasi · bukan foto asli BLOOMÉ');
+
+        Product::create([
+            'category_id' => $category->id,
+            'name' => 'Pastel Dream Bouquet',
+            'slug' => 'pastel-dream-bouquet',
+            'price' => 220000,
+            'description' => 'Contoh rangkaian untuk pengujian.',
+            'image_path' => 'demo/flowers/buket-pastel.webp',
+            'is_available' => true,
+        ]);
+
+        $this->get(route('catalog.show', 'pastel-dream-bouquet'))
+            ->assertOk()
+            ->assertSee('images/demo/flowers/tulip-bouquet.webp', false)
+            ->assertSee('Tampilkan foto 3 dari 3');
+    }
+
     public function test_product_schema_uses_canonical_fields(): void
     {
         $category = Category::create([
@@ -145,7 +314,7 @@ class FoundationRepairTest extends TestCase
         $this->get('/katalog/not-found-product')->assertNotFound();
     }
 
-    public function test_unavailable_product_is_hidden_from_catalog(): void
+    public function test_unavailable_product_is_listed_with_read_only_detail(): void
     {
         $category = Category::create([
             'name' => 'Koleksi Tersembunyi',
@@ -163,8 +332,17 @@ class FoundationRepairTest extends TestCase
             'is_available' => false,
         ]);
 
-        $this->get('/katalog')->assertOk()->assertDontSee('Produk Habis');
-        $this->get('/katalog/produk-habis')->assertNotFound();
+        $this->get('/katalog')
+            ->assertOk()
+            ->assertSee('Produk Habis')
+            ->assertSee('Habis')
+            ->assertSee('availability-badge--unavailable', false);
+
+        $this->get('/katalog/produk-habis')
+            ->assertOk()
+            ->assertSee('Habis untuk sementara')
+            ->assertDontSee('data-estimator-form')
+            ->assertDontSee('Pesan via WhatsApp');
     }
 
     public function test_unavailable_product_estimate_is_not_found(): void
@@ -189,6 +367,37 @@ class FoundationRepairTest extends TestCase
             'option_value_ids' => [],
             'add_on_ids' => [],
         ])->assertNotFound();
+    }
+
+    public function test_product_detail_displays_saved_add_on_description(): void
+    {
+        $category = Category::create([
+            'name' => 'Rangkaian Bunga',
+            'slug' => 'rangkaian-bunga',
+            'description' => null,
+            'is_active' => true,
+        ]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Buket Personal',
+            'slug' => 'buket-personal',
+            'price' => 150000,
+            'description' => null,
+            'image_path' => null,
+            'is_available' => true,
+        ]);
+        $addOn = AddOn::create([
+            'name' => 'Kartu ucapan',
+            'price' => 10000,
+            'description' => 'Kartu kecil untuk menyampaikan pesan Anda.',
+            'image_path' => null,
+            'is_available' => true,
+        ]);
+        $product->addOns()->attach($addOn->id);
+
+        $this->get('/katalog/buket-personal')
+            ->assertOk()
+            ->assertSee('Kartu kecil untuk menyampaikan pesan Anda.');
     }
 
     public function test_nested_radio_option_ids_are_flattened_for_estimation(): void

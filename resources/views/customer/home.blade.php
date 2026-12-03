@@ -1,6 +1,26 @@
 @extends('layouts.app')
 
 @section('content')
+@php
+    $featuredProduct = $featuredProducts->first();
+    $featuredImagePath = $featuredProduct?->image_path;
+    $featuredImageIsDemo = is_string($featuredImagePath) && str_starts_with($featuredImagePath, 'demo/');
+    $featuredImageExists = $featuredImagePath && (
+        $featuredImageIsDemo
+            ? is_file(public_path('images/' . $featuredImagePath))
+            : \Illuminate\Support\Facades\Storage::disk('public')->exists($featuredImagePath)
+    );
+    $featuredImageUrl = $featuredImageExists
+        ? ($featuredImageIsDemo
+            ? asset('images/' . $featuredImagePath)
+            : \Illuminate\Support\Facades\Storage::disk('public')->url($featuredImagePath))
+        : asset('images/demo/flowers/buket-pastel.webp');
+    $featuredImageAlt = $featuredImageExists
+        ? ($featuredImageIsDemo
+            ? 'Foto demonstrasi untuk ' . $featuredProduct->name . ', bukan foto asli BLOOMÉ'
+            : $featuredProduct->name)
+        : 'Foto demonstrasi buket mawar bernuansa pastel, bukan foto produk asli BLOOMÉ';
+@endphp
 <section class="hero">
     <div class="container hero-grid">
         <div class="hero-copy">
@@ -9,13 +29,26 @@
             <p>Temukan buket yang dirangkai dengan detail personal, lalu diskusikan pilihan, ketersediaan, dan pengiriman langsung dengan pemilik.</p>
             <a class="button" href="{{ route('catalog.index') }}">Temukan Buket</a>
         </div>
-        <div class="hero-feature" aria-label="Sorotan katalog">
-            @if($featuredProducts->first()?->image_path)
-                <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($featuredProducts->first()->image_path) }}" alt="{{ $featuredProducts->first()->name }}">
-            @else
-                <div class="hero-feature-mark"><span>B</span><small>Flowers & Stories</small></div>
+        <figure class="hero-feature{{ (!$featuredImageExists || $featuredImageIsDemo) ? ' hero-feature--collage' : '' }}">
+            <img src="{{ $featuredImageUrl }}"
+                 alt="{{ $featuredImageAlt }}"
+                 width="{{ str_ends_with((string) $featuredImagePath, 'mawar-merah.webp') ? 768 : 1600 }}"
+                 height="{{ str_ends_with((string) $featuredImagePath, 'mawar-merah.webp') ? 1024 : 900 }}"
+                 fetchpriority="high" decoding="async">
+            @if(!$featuredImageExists || $featuredImageIsDemo)
+                <div class="hero-photo-collage-side">
+                    <img src="{{ asset('images/demo/flowers/tulip-closeup.webp') }}"
+                         alt="Foto demonstrasi bunga tulip warna-warni"
+                         width="1600" height="1200" decoding="async">
+                    <img src="{{ asset('images/demo/flowers/mixed-rose-bouquet.webp') }}"
+                         alt="Foto demonstrasi buket mawar merah muda dan bunga ungu"
+                         width="1038" height="1415" decoding="async">
+                </div>
             @endif
-        </div>
+            @if(!$featuredImageExists || $featuredImageIsDemo)
+                <figcaption class="demo-image-label">Foto demonstrasi · bukan foto asli BLOOMÉ</figcaption>
+            @endif
+        </figure>
     </div>
 </section>
 <section class="section">
@@ -46,7 +79,13 @@
                 <article class="product-card">
                     <a class="product-image" href="{{ route('catalog.show', $product->slug) }}" aria-label="Lihat {{ $product->name }}">
                         @if($product->image_path)
-                            <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($product->image_path) }}" alt="{{ $product->name }}">
+                            @php $isDemoImage = str_starts_with($product->image_path, 'demo/'); @endphp
+                            <img src="{{ $isDemoImage ? asset('images/' . $product->image_path) : \Illuminate\Support\Facades\Storage::disk('public')->url($product->image_path) }}"
+                                 alt="{{ $isDemoImage ? 'Foto demonstrasi ' . $product->name . ', bukan foto asli BLOOMÉ' : $product->name }}"
+                                 loading="lazy" decoding="async">
+                            @if($isDemoImage)
+                                <span class="demo-image-label" aria-hidden="true">Foto demonstrasi</span>
+                            @endif
                         @else
                             <span class="product-image-fallback">BLOOMÉ</span>
                         @endif

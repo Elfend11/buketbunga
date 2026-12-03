@@ -7,7 +7,7 @@ use App\Models\BusinessSetting;
 class StaticPageController extends Controller
 {
     /**
-     * Halaman Profil & Kisah Butik Artisan BLOOMÉ
+     * Halaman Profil & Kisah Florist BLOOMÉ
      * Task ID: ARC-006 / UX-023
      */
     public function about()
@@ -16,7 +16,7 @@ class StaticPageController extends Controller
     }
 
     /**
-     * Halaman Kontak, Peta Lokasi, Jam Operasional Butik
+     * Halaman Kontak, Peta Lokasi, Jam Operasional Toko Bunga
      * Task ID: ARC-006 / UX-024
      */
     public function contact()

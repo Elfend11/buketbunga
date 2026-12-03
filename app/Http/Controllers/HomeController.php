@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 class HomeController extends Controller
 {
     /**
-     * Menampilkan Landing Page Butik BLOOMÉ
+     * Menampilkan Landing Page Florist BLOOMÉ
      * Task ID: ARC-006 / UX-014
      */
     public function index()

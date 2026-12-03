@@ -15,8 +15,11 @@
     <header class="site-header">
         <div class="container nav-wrap">
             <a class="brand" href="{{ route('home') }}">BLOOMÉ</a>
-            <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-label="Buka navigasi">Menu</button>
-            <nav class="main-nav" data-main-nav aria-label="Navigasi utama">
+            <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="main-navigation" aria-label="Buka navigasi">
+                <span aria-hidden="true"></span>
+                <span aria-hidden="true"></span>
+            </button>
+            <nav class="main-nav" id="main-navigation" data-main-nav aria-label="Navigasi utama">
                 <a href="{{ route('home') }}">Beranda</a>
                 <a href="{{ route('catalog.index') }}">Katalog</a>
                 <a href="{{ route('custom.create') }}">Konsultasi Custom</a>
@@ -43,7 +46,7 @@
                     <p><a href="{{ route('custom.create') }}">Konsultasi Custom</a></p>
                 </div>
                 <div>
-                    <h3>Butik</h3>
+                    <h3>Toko Bunga</h3>
                     <p><a href="{{ route('static.about') }}">Tentang BLOOMÉ</a></p>
                     <p><a href="{{ route('static.contact') }}">Kontak</a></p>
                 </div>

@@ -6,7 +6,9 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Services\PriceEstimatorService;
 use App\Services\WhatsAppLinkGeneratorService;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class CatalogController extends Controller
 {
@@ -18,7 +20,10 @@ class CatalogController extends Controller
     {
         $categories = Category::active()->orderBy('name')->get();
 
-        $query = Product::visibleInCatalog()->with('category');
+        $query = Product::query()
+            ->whereHas('category', fn ($query) => $query->active())
+            ->with('category');
+        $hasCatalogProducts = (clone $query)->exists();
 
         // Filter berdasarkan kategori
         if ($request->filled('kategori')) {
@@ -36,8 +41,63 @@ class CatalogController extends Controller
         };
 
         $products = $query->paginate(9)->withQueryString();
+        $isDemoCatalog = false;
 
-        return view('customer.catalog.index', compact('products', 'categories'));
+        if (
+            !$hasCatalogProducts
+            && config('catalog.demo_enabled')
+            && in_array(config('app.env'), ['local', 'development'], true)
+        ) {
+            $demoCategory = $categories->firstWhere('slug', config('catalog.demo_category.slug'));
+
+            if (!$demoCategory) {
+                $demoCategory = new Category([
+                    'name' => config('catalog.demo_category.name'),
+                    'slug' => config('catalog.demo_category.slug'),
+                    'is_active' => true,
+                ]);
+                $categories = $categories->push($demoCategory)->sortBy('name')->values();
+            }
+
+            $demoProducts = $this->demoProducts($demoCategory);
+
+            if ($request->filled('kategori')) {
+                $demoProducts = $demoProducts
+                    ->filter(fn (Product $product) => $product->category->slug === $request->input('kategori'))
+                    ->values();
+            }
+
+            $demoProducts = match ($sort) {
+                'termurah' => $demoProducts->sortBy('price')->values(),
+                'termahal' => $demoProducts->sortByDesc('price')->values(),
+                default => $demoProducts->values(),
+            };
+
+            $perPage = 9;
+            $currentPage = LengthAwarePaginator::resolveCurrentPage();
+            $products = (new LengthAwarePaginator(
+                $demoProducts->forPage($currentPage, $perPage)->values(),
+                $demoProducts->count(),
+                $perPage,
+                $currentPage,
+                ['path' => $request->url()]
+            ))->withQueryString();
+            $isDemoCatalog = true;
+        }
+
+        return view('customer.catalog.index', compact('products', 'categories', 'isDemoCatalog'));
+    }
+
+    private function demoProducts(Category $category): Collection
+    {
+        return collect(config('catalog.demo_products'))
+            ->map(function (array $attributes) use ($category) {
+                $attributes['category_id'] = $category->getKey();
+                $product = new Product($attributes);
+                $product->setRelation('category', $category);
+
+                return $product;
+            });
     }
 
     /**
@@ -55,7 +115,9 @@ class CatalogController extends Controller
             'addOns' => function ($query) {
                 $query->where('is_available', true);
             },
-        ])->visibleInCatalog()->where('slug', $slug)->firstOrFail();
+        ])->whereHas('category', fn ($query) => $query->active())
+            ->where('slug', $slug)
+            ->firstOrFail();
 
         // 3 rekomendasi buket serupa dari kategori yang sama
         $relatedProducts = Product::visibleInCatalog()
@@ -67,7 +129,7 @@ class CatalogController extends Controller
         $hasRequiredOptions = $product->personalizationOptions
             ->contains(fn ($option) => (bool) $option->is_required);
 
-        $whatsappUrl = $hasRequiredOptions
+        $whatsappUrl = !$product->is_available || $hasRequiredOptions
             ? null
             : $whatsapp->generateCatalogOrderLink(
                 $product,

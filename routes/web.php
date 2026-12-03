@@ -32,7 +32,7 @@ Route::get('/katalog/{slug}', [CatalogController::class, 'show'])->name('catalog
 Route::post('/katalog/{slug}/estimasi', [CatalogController::class, 'estimate'])->name('catalog.estimate');
 Route::get('/custom-bouquet', [CustomBouquetController::class, 'create'])->name('custom.create');
 
-// Halaman Informasi Statis Butik
+// Halaman Informasi Statis Florist
 Route::get('/tentang-kami', [StaticPageController::class, 'about'])->name('static.about');
 Route::get('/kontak', [StaticPageController::class, 'contact'])->name('static.contact');
 
