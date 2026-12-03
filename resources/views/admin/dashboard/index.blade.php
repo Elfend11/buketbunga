@@ -1,10 +1,11 @@
 @extends('layouts.admin')
 @section('content')
-<h1>Dashboard</h1>
-<div class="grid">
-    <article class="card"><h2>{{ $newOrdersTodayCount }}</h2><p>Pesanan hari ini</p></article>
-    <article class="card"><h2>{{ $pendingVerificationCount }}</h2><p>Menunggu verifikasi</p></article>
-    <article class="card"><h2>{{ $customNeedsPricingCount }}</h2><p>Perlu penentuan harga</p></article>
-    <article class="card"><h2>Rp {{ number_format((float) $monthlyRevenue, 0, ',', '.') }}</h2><p>Pendapatan bulan ini</p></article>
+<div class="admin-toolbar"><h1>Ringkasan BLOOMÉ</h1></div>
+<div class="stat-grid">
+    <article class="stat-card"><strong>{{ $stats['categories'] }}</strong><span>Kategori</span></article>
+    <article class="stat-card"><strong>{{ $stats['products'] }}</strong><span>Produk</span></article>
+    <article class="stat-card"><strong>{{ $stats['available_products'] }}</strong><span>Produk tersedia</span></article>
+    <article class="stat-card"><strong>{{ $stats['personalization_options'] }}</strong><span>Opsi personalisasi</span></article>
+    <article class="stat-card"><strong>{{ $stats['add_ons'] }}</strong><span>Add-on</span></article>
 </div>
 @endsection

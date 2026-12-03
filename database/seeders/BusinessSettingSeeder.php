@@ -16,7 +16,7 @@ class BusinessSettingSeeder extends Seeder
         $settings = [
             [
                 'key' => 'whatsapp_number',
-                'value' => env('BLOOME_WHATSAPP_NUMBER', '6281255554321'),
+                'value' => env('BLOOME_WHATSAPP_NUMBER'),
                 'group' => 'contact',
             ],
             [

@@ -1,6 +1,6 @@
 @extends('layouts.admin')
 @section('content')
-<h1>Pengaturan</h1>
+<div class="admin-toolbar"><h1>Pengaturan</h1></div>
 <form class="form-grid" method="POST" action="{{ route('admin.settings.update') }}">
 @csrf @method('PUT')
 <label>Nama<input name="name" value="{{ old('name', $admin->name) }}" required></label>

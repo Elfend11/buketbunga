@@ -31,8 +31,8 @@ customer orders.
 
 ## Scope note
 
-The documented scope and implementation are not yet aligned: `routes/web.php`
-still exposes order, payment, cancellation, and tracking flows, backed by
-controllers and models from the earlier design. Those files were retained
-during this cleanup; removing or reactivating them requires a separate
-implementation decision.
+The active system follows the Approved Baseline v1.1: customers browse the
+catalog, configure personalization and add-ons, estimate a price, and continue
+through WhatsApp. There is no internal checkout, order, payment, tracking,
+cancellation, or custom-request storage. The `docs/archive/` folder contains
+historical v1.0 material and must not be used as the active specification.

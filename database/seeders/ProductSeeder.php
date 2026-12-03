@@ -24,7 +24,7 @@ class ProductSeeder extends Seeder
                 'name' => 'Pastel Dream Bouquet',
                 'price' => 220000.00,
                 'description' => 'Kombinasi 10 tangkai mawar pastel blush pink, bunga baby\'s breath segar, dan pembungkus kertas Korean cellophane bernuansa lembut.',
-                'image_path' => 'products/pastel-dream.jpg',
+                'image_path' => 'demo/flowers/buket-pastel.webp',
                 'is_available' => true,
             ],
             [
@@ -32,7 +32,7 @@ class ProductSeeder extends Seeder
                 'name' => 'Mawar Merona Elegance',
                 'price' => 185000.00,
                 'description' => 'Rangkaian 8 tangkai mawar merah semi-holland segar berpadu dengan wrapping hitam pekat bergaya rustic elegan.',
-                'image_path' => 'products/mawar-merona.jpg',
+                'image_path' => 'demo/flowers/mawar-merah.webp',
                 'is_available' => true,
             ],
             [
@@ -40,7 +40,7 @@ class ProductSeeder extends Seeder
                 'name' => 'Sweet Choco Delight',
                 'price' => 150000.00,
                 'description' => 'Rangkaian manis kombinasi cokelat artisan dan camilan favorit berhias ornamen bunga mini.',
-                'image_path' => 'products/sweet-choco.jpg',
+                'image_path' => null,
                 'is_available' => true,
             ],
         ];

@@ -5,7 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Category;
 use App\Models\Product;
 use App\Services\PriceEstimatorService;
+use App\Services\WhatsAppLinkGeneratorService;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class CatalogController extends Controller
 {
@@ -15,9 +18,12 @@ class CatalogController extends Controller
      */
     public function index(Request $request)
     {
-        $categories = Category::all();
+        $categories = Category::active()->orderBy('name')->get();
 
-        $query = Product::with('category');
+        $query = Product::query()
+            ->whereHas('category', fn ($query) => $query->active())
+            ->with('category');
+        $hasCatalogProducts = (clone $query)->exists();
 
         // Filter berdasarkan kategori
         if ($request->filled('kategori')) {
@@ -35,15 +41,70 @@ class CatalogController extends Controller
         };
 
         $products = $query->paginate(9)->withQueryString();
+        $isDemoCatalog = false;
 
-        return view('customer.catalog.index', compact('products', 'categories'));
+        if (
+            !$hasCatalogProducts
+            && config('catalog.demo_enabled')
+            && in_array(config('app.env'), ['local', 'development'], true)
+        ) {
+            $demoCategory = $categories->firstWhere('slug', config('catalog.demo_category.slug'));
+
+            if (!$demoCategory) {
+                $demoCategory = new Category([
+                    'name' => config('catalog.demo_category.name'),
+                    'slug' => config('catalog.demo_category.slug'),
+                    'is_active' => true,
+                ]);
+                $categories = $categories->push($demoCategory)->sortBy('name')->values();
+            }
+
+            $demoProducts = $this->demoProducts($demoCategory);
+
+            if ($request->filled('kategori')) {
+                $demoProducts = $demoProducts
+                    ->filter(fn (Product $product) => $product->category->slug === $request->input('kategori'))
+                    ->values();
+            }
+
+            $demoProducts = match ($sort) {
+                'termurah' => $demoProducts->sortBy('price')->values(),
+                'termahal' => $demoProducts->sortByDesc('price')->values(),
+                default => $demoProducts->values(),
+            };
+
+            $perPage = 9;
+            $currentPage = LengthAwarePaginator::resolveCurrentPage();
+            $products = (new LengthAwarePaginator(
+                $demoProducts->forPage($currentPage, $perPage)->values(),
+                $demoProducts->count(),
+                $perPage,
+                $currentPage,
+                ['path' => $request->url()]
+            ))->withQueryString();
+            $isDemoCatalog = true;
+        }
+
+        return view('customer.catalog.index', compact('products', 'categories', 'isDemoCatalog'));
+    }
+
+    private function demoProducts(Category $category): Collection
+    {
+        return collect(config('catalog.demo_products'))
+            ->map(function (array $attributes) use ($category) {
+                $attributes['category_id'] = $category->getKey();
+                $product = new Product($attributes);
+                $product->setRelation('category', $category);
+
+                return $product;
+            });
     }
 
     /**
      * Menampilkan Detail Spesifikasi Bunga, Harga, dan Ketersediaan
      * Task ID: ARC-006 / UX-016
      */
-    public function show(string $slug)
+    public function show(string $slug, WhatsAppLinkGeneratorService $whatsapp)
     {
         $product = Product::with([
             'category',
@@ -54,37 +115,93 @@ class CatalogController extends Controller
             'addOns' => function ($query) {
                 $query->where('is_available', true);
             },
-        ])->where('slug', $slug)->firstOrFail();
+        ])->whereHas('category', fn ($query) => $query->active())
+            ->where('slug', $slug)
+            ->firstOrFail();
 
         // 3 rekomendasi buket serupa dari kategori yang sama
-        $relatedProducts = Product::available()
+        $relatedProducts = Product::visibleInCatalog()
             ->where('category_id', $product->category_id)
             ->where('id', '!=', $product->id)
             ->take(3)
             ->get();
 
-        return view('customer.catalog.show', compact('product', 'relatedProducts'));
+        $hasRequiredOptions = $product->personalizationOptions
+            ->contains(fn ($option) => (bool) $option->is_required);
+
+        $whatsappUrl = !$product->is_available || $hasRequiredOptions
+            ? null
+            : $whatsapp->generateCatalogOrderLink(
+                $product,
+                [],
+                [],
+                (float) $product->price
+            );
+
+        return view('customer.catalog.show', compact(
+            'product',
+            'relatedProducts',
+            'whatsappUrl',
+            'hasRequiredOptions'
+        ));
     }
 
     public function estimate(
         Request $request,
         PriceEstimatorService $estimator,
+        WhatsAppLinkGeneratorService $whatsapp,
         string $slug
     ) {
-        $product = Product::with('category')->where('slug', $slug)->firstOrFail();
+        $product = Product::visibleInCatalog()->with('category')->where('slug', $slug)->firstOrFail();
 
         $validated = $request->validate([
             'option_value_ids' => ['nullable', 'array'],
-            'option_value_ids.*' => ['integer'],
             'add_on_ids' => ['nullable', 'array'],
             'add_on_ids.*' => ['integer'],
+            'note' => ['nullable', 'string', 'max:1000'],
         ]);
+
+        $product->load(['personalizationOptions.values' => function ($query) {
+            $query->where('is_available', true);
+        }]);
+
+        $selectedOptionValueIds = collect($validated['option_value_ids'] ?? [])
+            ->flatten()
+            ->filter(fn ($id) => is_numeric($id))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->all();
+
+        foreach ($product->personalizationOptions as $option) {
+            if (!$option->is_required) {
+                continue;
+            }
+
+            $availableValueIds = $option->values->pluck('id')->map(fn ($id) => (int) $id)->all();
+            if (!array_intersect($selectedOptionValueIds, $availableValueIds)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'option_value_ids' => 'Pilihan "' . $option->name . '" wajib dipilih.',
+                ]);
+            }
+        }
 
         $estimation = $estimator->estimate(
             $product,
-            $validated['option_value_ids'] ?? [],
+            $selectedOptionValueIds,
             $validated['add_on_ids'] ?? []
         );
+
+        $optionNames = collect($estimation['option_values'])->pluck('name')->all();
+        $addOnNames = collect($estimation['add_ons'])->pluck('name')->all();
+        $whatsappUrl = $whatsapp->generateCatalogOrderLink(
+            $product,
+            $optionNames,
+            $addOnNames,
+            (float) $estimation['estimated_total'],
+            $validated['note'] ?? null
+        );
+
+        $estimation['whatsapp_url'] = $whatsappUrl;
 
         return response()->json($estimation);
     }

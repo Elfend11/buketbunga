@@ -60,4 +60,10 @@ class Product extends Model
     {
         return $query->where('is_available', true);
     }
+
+    public function scopeVisibleInCatalog($query)
+    {
+        return $query->available()
+            ->whereHas('category', fn ($query) => $query->active());
+    }
 }

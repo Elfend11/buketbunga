@@ -1,6 +1,6 @@
 @extends('layouts.admin')
 @section('content')
-<h1>Tambah Produk</h1>
+<div class="admin-toolbar"><h1>Tambah Produk</h1></div>
 <form class="form-grid" method="POST" action="{{ route('admin.products.store') }}" enctype="multipart/form-data">
 @csrf
 <label>Kategori<select name="category_id" required>@foreach($categories as $category)<option value="{{ $category->id }}">{{ $category->name }}</option>@endforeach</select></label>
