@@ -4,41 +4,33 @@
 <section class="page-header catalog-page-header">
     <div class="container">
         <div>
+            <span class="eyebrow">Flowers &amp; Stories</span>
             <h1>Katalog Buket</h1>
             <p>Rangkaian untuk perayaan, ucapan, dan cerita yang ingin disampaikan secara hangat.</p>
         </div>
-        <figure class="catalog-photo catalog-photo--collage">
-            <img src="{{ asset('images/demo/flowers/buket-pastel.webp') }}"
-                 alt="Foto demonstrasi buket mawar bernuansa pastel; bukan foto produk asli BLOOMÉ"
-                 width="1600" height="900" fetchpriority="high" decoding="async">
-            <div class="catalog-photo-side">
-                <img src="{{ asset('images/demo/flowers/tulip-bouquet.webp') }}"
-                     alt="Foto demonstrasi buket tulip warna putih, merah muda, dan ungu"
-                     width="1600" height="1600" decoding="async">
-                <img src="{{ asset('images/demo/flowers/mixed-rose-bouquet.webp') }}"
-                     alt="Foto demonstrasi buket mawar merah muda dan bunga ungu"
-                     width="1038" height="1415" decoding="async">
-            </div>
-            <figcaption class="demo-image-label">Foto demonstrasi · bukan foto asli BLOOMÉ</figcaption>
+        <figure class="catalog-photo">
+            @include('customer.partials.photo-slideshow', [
+                'slides' => config('catalog.hero_slides'),
+                'label' => 'Rangkaian bunga di katalog',
+            ])
         </figure>
     </div>
 </section>
-<section class="container">
-    @if($isDemoCatalog)
-        <aside class="demo-catalog-notice" aria-label="Informasi mode demo">
-            <strong>MODE DEMO LOKAL</strong>
-            <p>Nama, foto, dan harga di bawah hanya contoh untuk preview desain. Ini bukan katalog resmi BLOOMÉ dan tidak dapat dipesan.</p>
-        </aside>
-    @endif
+<section class="container catalog-content">
     <div class="catalog-toolbar">
-        <form class="filter-form" method="GET">
-            <label>Kategori
-            <select name="kategori">
-                <option value="">Semua kategori</option>
-                @foreach($categories as $category)
-                    <option value="{{ $category->slug }}" @selected(request('kategori') === $category->slug)>{{ $category->name }}</option>
-                @endforeach
-            </select>
+        <form class="filter-form catalog-filter-form" method="GET" action="{{ route('catalog.index') }}">
+            <label class="catalog-search-field">
+                Cari rangkaian
+                <input type="search" name="q" value="{{ request('q') }}" placeholder="Nama atau jenis bunga" autocomplete="off">
+            </label>
+            <label>
+                Kategori
+                <select name="kategori">
+                    <option value="">Semua kategori</option>
+                    @foreach($categories as $category)
+                        <option value="{{ $category->slug }}" @selected(request('kategori') === $category->slug)>{{ $category->name }}</option>
+                    @endforeach
+                </select>
             </label>
             <label>Urutan
                 <select name="sort">
@@ -47,43 +39,50 @@
                     <option value="termahal" @selected(request('sort') === 'termahal')>Harga tertinggi</option>
                 </select>
             </label>
-            <button class="button" type="submit">Tampilkan</button>
+            <button class="button" type="submit">Terapkan</button>
         </form>
-        <span class="catalog-count">{{ $products->total() }} rangkaian</span>
+        <div class="catalog-results">
+            <p class="catalog-count" role="status" aria-live="polite">
+                {{ $products->total() }} rangkaian ditemukan
+            </p>
+            @if(request()->filled('q') || request()->filled('kategori') || request()->filled('sort'))
+                <a class="catalog-reset" href="{{ route('catalog.index') }}">Hapus filter</a>
+            @endif
+        </div>
     </div>
     <div class="product-grid">
         @forelse($products as $product)
-            @php $isDemoProduct = $isDemoCatalog || str_starts_with($product->image_path ?? '', 'demo/'); @endphp
-            <article class="product-card">
-                @if($isDemoProduct)
+            @php
+                $imagePath = $product->image_path;
+                $isLocalImage = is_string($imagePath)
+                    && (str_starts_with($imagePath, 'demo/') || str_starts_with($imagePath, 'bloome/'));
+                $isLocalProduct = $isDemoCatalog;
+            @endphp
+            <article class="product-card" id="product-{{ $product->slug }}" tabindex="-1">
+                @if($isLocalProduct)
                     <div class="product-image">
                 @else
                     <a class="product-image" href="{{ route('catalog.show', $product->slug) }}" aria-label="Lihat {{ $product->name }}{{ $product->is_available ? '' : ', tidak tersedia' }}">
                 @endif
-                    @unless($isDemoProduct)
+                    @unless($isLocalProduct)
                         <span class="availability-badge {{ $product->is_available ? 'availability-badge--available' : 'availability-badge--unavailable' }}">
                             {{ $product->is_available ? 'Tersedia' : 'Habis' }}
                         </span>
                     @endunless
                     @if($product->image_path)
-                        @php $isDemoImage = str_starts_with($product->image_path, 'demo/'); @endphp
-                        <img src="{{ $isDemoImage ? asset('images/' . $product->image_path) : \Illuminate\Support\Facades\Storage::disk('public')->url($product->image_path) }}"
-                             alt="{{ $isDemoImage ? 'Foto demonstrasi ' . $product->name . ', bukan foto asli BLOOMÉ' : $product->name }}"
-                             loading="lazy" decoding="async">
-                        @if($isDemoImage)
-                            <span class="demo-image-label" aria-hidden="true">Foto demonstrasi</span>
-                        @endif
+                        <img src="{{ $isLocalImage ? asset('images/' . $product->image_path) : \Illuminate\Support\Facades\Storage::disk('public')->url($product->image_path) }}"
+                             alt="{{ $product->name }}"
+                             width="1200" height="1600" loading="lazy" decoding="async">
                     @else
                         <span class="product-image-fallback">BLOOMÉ</span>
                     @endif
-                @if($isDemoProduct)
+                @if($isLocalProduct)
                     </div>
                 @else
                     </a>
                 @endif
                 <div class="product-card-body">
-                    @if($isDemoProduct)
-                        <span class="demo-product-label">DEMO · contoh</span>
+                    @if($isLocalProduct)
                         <h3>{{ $product->name }}</h3>
                     @else
                         <h3><a href="{{ route('catalog.show', $product->slug) }}">{{ $product->name }}</a></h3>
@@ -92,15 +91,60 @@
                         <span class="product-category">{{ $product->category->name }}</span>
                         <span class="product-price">Rp {{ number_format((float) $product->price, 0, ',', '.') }}</span>
                     </div>
-                    @if($isDemoProduct)
-                        <span class="demo-price-note">Harga contoh · tidak dapat dipesan</span>
-                    @endif
+                    @unless($isLocalProduct)
+                        <a class="product-card-link" href="{{ route('catalog.show', $product->slug) }}">Lihat detail &amp; personalisasi</a>
+                    @endunless
                 </div>
             </article>
         @empty
-            <div class="empty-state"><p>Tidak ada produk yang cocok. Coba kategori lain.</p></div>
+            <div class="empty-state">
+                <span class="eyebrow">Pilihan rangkaian</span>
+                <h2>Belum menemukan yang dicari?</h2>
+                <p>Ubah kata pencarian atau filter kategori untuk melihat rangkaian lainnya.</p>
+                <a class="button button-secondary" href="{{ route('custom.create') }}">Diskusikan buket custom</a>
+            </div>
         @endforelse
     </div>
-    {{ $products->links() }}
+    @if($products->hasPages())
+        <div class="catalog-pagination">{{ $products->links() }}</div>
+    @endif
 </section>
+@if($isDemoCatalog && !request()->filled('q') && !request()->filled('kategori'))
+    @if(!empty($visualGallery['bouquets']))
+        <section class="section visual-gallery-section">
+            <div class="container">
+                <div class="section-heading">
+                    <div><span class="eyebrow">Rangkaian BLOOMÉ</span><h2>Ragam warna floral</h2></div>
+                </div>
+                <div class="visual-gallery-track" role="list" tabindex="0" aria-label="Foto rangkaian bunga BLOOMÉ">
+                    @foreach($visualGallery['bouquets'] as $image)
+                        <figure class="visual-gallery-card" role="listitem">
+                            <img src="{{ asset('images/' . $image['path']) }}"
+                                 alt="{{ $image['alt'] }}"
+                                 width="1200" height="1600" loading="lazy" decoding="async">
+                        </figure>
+                    @endforeach
+                </div>
+            </div>
+        </section>
+    @endif
+    @if(!empty($visualGallery['inspiration']))
+        <section class="section visual-gallery-section visual-gallery-section--inspiration">
+            <div class="container">
+                <div class="section-heading">
+                    <div><span class="eyebrow">Inspirasi floral</span><h2>Warna dan bentuk</h2></div>
+                </div>
+                <div class="visual-gallery-track" role="list" tabindex="0" aria-label="Inspirasi bunga">
+                    @foreach($visualGallery['inspiration'] as $image)
+                        <figure class="visual-gallery-card" role="listitem">
+                            <img src="{{ asset('images/' . $image['path']) }}"
+                                 alt="{{ $image['alt'] }}"
+                                 width="1200" height="1600" loading="lazy" decoding="async">
+                        </figure>
+                    @endforeach
+                </div>
+            </div>
+        </section>
+    @endif
+@endif
 @endsection

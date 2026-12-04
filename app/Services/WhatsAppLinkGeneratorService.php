@@ -39,6 +39,7 @@ class WhatsAppLinkGeneratorService
             '',
             'Saya tertarik dengan buket:',
             "*{$product->name}*",
+            'Detail produk: ' . route('catalog.show', $product->slug),
             'Estimasi harga: Rp ' . number_format($estimatedTotal, 0, ',', '.'),
         ];
         if ($optionNames !== []) {

@@ -22,21 +22,86 @@ class FoundationRepairTest extends TestCase
         $this->get('/')->assertOk();
     }
 
-    public function test_home_and_catalog_render_labeled_demo_photography(): void
+    public function test_homepage_shows_four_featured_bouquets_when_catalog_is_empty(): void
     {
+        config([
+            'app.env' => 'local',
+            'catalog.demo_enabled' => true,
+        ]);
+
+        $response = $this->get('/')
+            ->assertOk()
+            ->assertSee('Buket unggulan')
+            ->assertSee('Buket Pita Kotak Pink')
+            ->assertSee('Buket Lily Burgundy')
+            ->assertSee('Buket Lily Pink')
+            ->assertSee('Buket Bunga Stand')
+            ->assertSee('Rp 190.000')
+            ->assertDontSee('Temukan koleksi')
+            ->assertDontSee('Dibuat personal')
+            ->assertDontSee('DEMO')
+            ->assertDontSee('Harga demonstrasi')
+            ->assertDontSee('Buket Baby Breath Pink');
+
+        $this->assertSame(
+            4,
+            substr_count($response->getContent(), 'class="product-card"')
+        );
+    }
+
+    public function test_home_and_catalog_use_local_floral_photography_without_demo_copy(): void
+    {
+        config([
+            'app.env' => 'local',
+            'catalog.demo_enabled' => true,
+        ]);
+
         $this->get('/')
             ->assertOk()
             ->assertSee('images/demo/flowers/buket-pastel.webp', false)
-            ->assertSee('images/demo/flowers/tulip-closeup.webp', false)
-            ->assertSee('images/demo/flowers/mixed-rose-bouquet.webp', false)
-            ->assertSee('Foto demonstrasi');
+            ->assertSee('images/demo/flowers/mawar-merah.webp', false)
+            ->assertDontSee('Foto demonstrasi')
+            ->assertDontSee('DEMO · contoh');
 
         $this->get('/katalog')
             ->assertOk()
             ->assertSee('images/demo/flowers/buket-pastel.webp', false)
-            ->assertSee('images/demo/flowers/tulip-bouquet.webp', false)
-            ->assertSee('images/demo/flowers/mixed-rose-bouquet.webp', false)
-            ->assertSee('Foto demonstrasi');
+            ->assertSee('images/bloome/buket-uang-mawar-pink.jpeg', false)
+            ->assertSee('images/demo/flowers/tulip-closeup.webp', false)
+            ->assertDontSee('images/bloome/buket-hadiah-kecantikan.jpeg', false)
+            ->assertDontSee('Foto demonstrasi')
+            ->assertDontSee('DEMO · contoh');
+    }
+
+    public function test_top_photo_slides_use_documented_local_assets_without_public_credits(): void
+    {
+        config([
+            'app.env' => 'local',
+            'catalog.demo_enabled' => true,
+        ]);
+        $pages = [route('home'), route('catalog.index'), route('static.about')];
+        $slidePaths = [
+            'demo/flowers/buket-pastel.webp',
+            'demo/flowers/mawar-merah.webp',
+            'demo/flowers/tulip-bouquet.webp',
+            'demo/flowers/tulip-closeup.webp',
+            'demo/flowers/mixed-rose-bouquet.webp',
+        ];
+
+        foreach ($pages as $page) {
+            $content = $this->get($page)->assertOk()->getContent();
+            $this->assertSame(5, substr_count($content, 'class="photo-slide '));
+            $this->assertSame(5, substr_count($content, 'data-photo-to='));
+            $this->assertStringContainsString('data-interval="7000"', $content);
+            $this->assertStringContainsString('data-photo-prev', $content);
+            $this->assertStringContainsString('data-photo-next', $content);
+            $this->assertStringNotContainsString('ASSET-CREDITS.md', $content);
+            $this->assertStringNotContainsString('commons.wikimedia.org', $content);
+
+            foreach ($slidePaths as $path) {
+                $this->assertStringContainsString('images/' . $path, $content);
+            }
+        }
     }
 
     public function test_customer_copy_uses_florist_identity(): void
@@ -52,7 +117,61 @@ class FoundationRepairTest extends TestCase
             ->assertDontSee('butik', false);
     }
 
-    public function test_local_empty_catalog_renders_non_persistent_demo_products_with_filters_and_sorting(): void
+    public function test_about_page_shows_business_contact_details_and_direct_links(): void
+    {
+        $response = $this->get(route('static.about'))
+            ->assertOk()
+            ->assertSee('BLOOMÉ — Flowers & Stories')
+            ->assertSee('mailto:nabilafebriyaniadhaamanda@gmail.com', false)
+            ->assertSee('081545075771')
+            ->assertSee('href="https://wa.me/628154075771"', false)
+            ->assertSee('Jl. Cipto Mangunkusumo, Simpang Tiga, Kec. Loa Janan Ilir, Kota Samarinda, Kalimantan Timur 75132')
+            ->assertSee('Pelanggan dapat menjelajahi katalog, memilih personalisasi, melihat estimasi harga');
+        $visibleText = mb_strtolower(html_entity_decode(strip_tags($response->getContent()), ENT_QUOTES, 'UTF-8'));
+
+        $this->assertStringNotContainsString('demo', $visibleText);
+        $this->assertStringNotContainsString('placeholder', $visibleText);
+    }
+
+    public function test_shared_layout_has_three_main_links_and_a_minimal_signature_footer(): void
+    {
+        $pages = [
+            route('home'),
+            route('catalog.index'),
+            route('static.about'),
+            route('static.contact'),
+            route('custom.create'),
+        ];
+
+        foreach ($pages as $page) {
+            $content = $this->get($page)->assertOk()->getContent();
+            preg_match('/<nav class="main-nav" id="main-navigation"[^>]*>(.*?)<\/nav>/s', $content, $nav);
+            preg_match_all('/<a href="([^"]+)">([^<]+)<\/a>/', $nav[1] ?? '', $links);
+
+            $this->assertSame(
+                [route('home'), route('catalog.index'), route('static.about')],
+                $links[1],
+                "Unexpected main navigation links on {$page}"
+            );
+            $this->assertSame(['Beranda', 'Katalog', 'Tentang'], $links[2]);
+
+            preg_match('/<footer class="site-footer">(.*?)<\/footer>/s', $content, $footer);
+            $footerText = preg_replace('/\s+/', ' ', strip_tags($footer[1] ?? ''));
+            $this->assertSame('BLOOMÉ', trim($footerText), "Unexpected footer content on {$page}");
+        }
+    }
+
+    public function test_contact_page_retains_business_contacts_and_whatsapp_action(): void
+    {
+        $this->get(route('static.contact'))
+            ->assertOk()
+            ->assertSee('mailto:nabilafebriyaniadhaamanda@gmail.com', false)
+            ->assertSee('Jalan Cipto Mangunkusumo, Simpang Tiga, Loa Janan Ilir, Kota Samarinda, Kalimantan Timur')
+            ->assertSee('Hubungi via WhatsApp')
+            ->assertSee('https://wa.me/6281545075771', false);
+    }
+
+    public function test_local_empty_catalog_renders_curated_products_and_visual_gallery_with_filters(): void
     {
         config([
             'app.env' => 'local',
@@ -61,33 +180,91 @@ class FoundationRepairTest extends TestCase
 
         $this->get('/katalog')
             ->assertOk()
-            ->assertSee('MODE DEMO LOKAL')
-            ->assertSee('2 rangkaian')
-            ->assertSee('DEMO · contoh')
-            ->assertSee('Mawar Merona Elegance')
-            ->assertSee('Pastel Dream Bouquet')
-            ->assertSee('images/demo/flowers/mawar-merah.webp', false)
+            ->assertSee('6 rangkaian ditemukan')
+            ->assertSee('Buket Pita Kotak Pink')
+            ->assertSee('Buket Lily Burgundy')
+            ->assertSee('Buket Lily Pink')
+            ->assertSee('Buket Bunga Stand')
+            ->assertSee('Buket Baby Breath Pink')
+            ->assertSee('Buket Bunga Pita')
+            ->assertSee('images/bloome/buket-pita-kotak-pink.jpeg', false)
+            ->assertSee('images/bloome/buket-boneka-beruang-pink.jpeg', false)
             ->assertSee('images/demo/flowers/buket-pastel.webp', false)
+            ->assertSee('Cari rangkaian')
+            ->assertSee('Harga terendah')
+            ->assertDontSee('Mawar Merona Elegance')
+            ->assertDontSee('Pastel Dream Bouquet')
+            ->assertDontSee('Buket Hadiah Kecantikan')
+            ->assertDontSee('images/bloome/buket-hadiah-kecantikan.jpeg', false)
+            ->assertDontSee('MODE DEMO LOKAL')
+            ->assertDontSee('DEMO · contoh')
+            ->assertDontSee('Harga demonstrasi')
+            ->assertDontSee('Contoh buket')
             ->assertDontSee(route('catalog.show', 'mawar-merona-elegance'), false);
+
+        $catalogResponse = $this->get('/katalog')->assertOk();
+        $this->assertSame(6, substr_count($catalogResponse->getContent(), 'class="product-card"'));
+        $this->assertSame(15, substr_count($catalogResponse->getContent(), 'class="visual-gallery-card"'));
 
         $this->get('/katalog?sort=termurah')
             ->assertOk()
-            ->assertSeeInOrder(['Mawar Merona Elegance', 'Pastel Dream Bouquet']);
+            ->assertSeeInOrder(['Buket Baby Breath Pink', 'Buket Bunga Pita']);
 
         $this->get('/katalog?sort=termahal')
             ->assertOk()
-            ->assertSeeInOrder(['Pastel Dream Bouquet', 'Mawar Merona Elegance']);
+            ->assertSeeInOrder(['Buket Bunga Stand', 'Buket Lily Burgundy']);
 
         $this->get('/katalog?kategori=buket-bunga')
             ->assertOk()
-            ->assertSee('2 rangkaian');
+            ->assertSee('6 rangkaian ditemukan');
 
         $this->get('/katalog?kategori=buket-snack')
             ->assertOk()
             ->assertSee('0 rangkaian')
             ->assertDontSee('Mawar Merona Elegance');
 
+        $this->get('/katalog?q=baby+breath')
+            ->assertOk()
+            ->assertSee('1 rangkaian ditemukan')
+            ->assertSee('Buket Baby Breath Pink')
+            ->assertDontSee('Buket Bunga Stand')
+            ->assertDontSee('class="visual-gallery-card"', false);
+
         $this->assertDatabaseCount('products', 0);
+    }
+
+    public function test_catalog_search_filters_saved_products_and_preserves_other_filters(): void
+    {
+        $category = Category::create([
+            'name' => 'Buket Mawar',
+            'slug' => 'buket-mawar',
+            'description' => null,
+            'is_active' => true,
+        ]);
+        Product::create([
+            'category_id' => $category->id,
+            'name' => 'Senja Merona',
+            'slug' => 'senja-merona',
+            'price' => 180000,
+            'description' => 'Rangkaian mawar bernuansa pink.',
+            'image_path' => null,
+            'is_available' => true,
+        ]);
+        Product::create([
+            'category_id' => $category->id,
+            'name' => 'Lily Lembut',
+            'slug' => 'lily-lembut',
+            'price' => 220000,
+            'description' => 'Rangkaian lily bernuansa putih.',
+            'image_path' => null,
+            'is_available' => true,
+        ]);
+
+        $this->get('/katalog?q=senja&kategori=buket-mawar&sort=termurah')
+            ->assertOk()
+            ->assertSee('1 rangkaian ditemukan')
+            ->assertSee('Senja Merona')
+            ->assertDontSee('Lily Lembut');
     }
 
     public function test_local_demo_catalog_yields_to_real_products_and_can_be_disabled(): void
@@ -117,8 +294,8 @@ class FoundationRepairTest extends TestCase
             ->assertOk()
             ->assertSee('1 rangkaian')
             ->assertSee('Rangkaian Pemilik')
-            ->assertDontSee('MODE DEMO LOKAL')
-            ->assertDontSee('DEMO · contoh');
+            ->assertDontSee('DEMO · contoh')
+            ->assertDontSee('MODE DEMO LOKAL');
 
         $this->assertDatabaseCount('products', 1);
     }
@@ -146,7 +323,7 @@ class FoundationRepairTest extends TestCase
             ->assertDontSee('Pastel Dream Bouquet');
     }
 
-    public function test_catalog_product_demo_image_uses_local_asset_and_label(): void
+    public function test_catalog_product_local_image_has_no_demo_copy(): void
     {
         $category = Category::create([
             'name' => 'Buket Bunga',
@@ -167,13 +344,15 @@ class FoundationRepairTest extends TestCase
         $this->get('/katalog')
             ->assertOk()
             ->assertSee('images/demo/flowers/mawar-merah.webp', false)
-            ->assertSee('Foto demonstrasi');
+            ->assertDontSee('Foto demonstrasi')
+            ->assertDontSee('DEMO · contoh');
 
         $this->get(route('catalog.show', 'mawar-merona-elegance'))
             ->assertOk()
             ->assertSee('images/demo/flowers/mawar-merah.webp', false)
-            ->assertSee('images/demo/flowers/mixed-rose-bouquet.webp', false)
-            ->assertSee('Foto demonstrasi · bukan foto asli BLOOMÉ');
+            ->assertDontSee('images/demo/flowers/mixed-rose-bouquet.webp', false)
+            ->assertDontSee('Foto demonstrasi')
+            ->assertDontSee('DEMO · contoh');
 
         Product::create([
             'category_id' => $category->id,
@@ -187,8 +366,9 @@ class FoundationRepairTest extends TestCase
 
         $this->get(route('catalog.show', 'pastel-dream-bouquet'))
             ->assertOk()
-            ->assertSee('images/demo/flowers/tulip-bouquet.webp', false)
-            ->assertSee('Tampilkan foto 3 dari 3');
+            ->assertSee('images/demo/flowers/buket-pastel.webp', false)
+            ->assertDontSee('Tampilkan foto 3 dari 3')
+            ->assertDontSee('Foto demonstrasi');
     }
 
     public function test_product_schema_uses_canonical_fields(): void
@@ -310,7 +490,7 @@ class FoundationRepairTest extends TestCase
     public function test_catalog_pages_and_empty_state_render(): void
     {
         $this->get('/')->assertOk();
-        $this->get('/katalog')->assertOk()->assertSee('Tidak ada produk');
+        $this->get('/katalog')->assertOk()->assertSee('Belum menemukan yang dicari?');
         $this->get('/katalog/not-found-product')->assertNotFound();
     }
 
@@ -471,7 +651,7 @@ class FoundationRepairTest extends TestCase
         'is_active' => false,
         ]);
 
-        $this->get('/')->assertOk()->assertSee('Kategori Aktif')->assertDontSee('Kategori Tidak Aktif');
+        $this->get('/')->assertOk()->assertDontSee('Kategori Aktif')->assertDontSee('Kategori Tidak Aktif');
         $this->get('/katalog')->assertOk()->assertSee('Kategori Aktif')->assertDontSee('Kategori Tidak Aktif');
     }
 
@@ -711,6 +891,48 @@ class FoundationRepairTest extends TestCase
         $this->get('/katalog/no-whatsapp-bouquet')
             ->assertOk()
             ->assertSee('Nomor WhatsApp');
+    }
+
+    public function test_whatsapp_order_message_includes_selected_choices_and_product_url(): void
+    {
+        config(['services.bloome.whatsapp_number' => '081545075771']);
+        BusinessSetting::query()->where('key', 'whatsapp_number')->delete();
+
+        $category = Category::create([
+            'name' => 'Test Category',
+            'slug' => 'test-category',
+            'description' => null,
+            'is_active' => true,
+        ]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Pink Lily Bouquet',
+            'slug' => 'pink-lily-bouquet',
+            'price' => 180000,
+            'description' => 'Pink flowers',
+            'image_path' => null,
+            'is_available' => true,
+        ]);
+
+        $link = app(\App\Services\WhatsAppLinkGeneratorService::class)
+            ->generateCatalogOrderLink(
+                $product,
+                ['Wrapping: blush pink'],
+                ['Kartu ucapan'],
+                205000,
+                'Selamat wisuda'
+            );
+
+        $this->assertNotNull($link);
+        $this->assertSame('/6281545075771', parse_url($link, PHP_URL_PATH));
+        parse_str((string) parse_url($link, PHP_URL_QUERY), $query);
+        $message = $query['text'] ?? '';
+
+        $this->assertStringContainsString(route('catalog.show', $product->slug), $message);
+        $this->assertStringContainsString('Wrapping: blush pink', $message);
+        $this->assertStringContainsString('Kartu ucapan', $message);
+        $this->assertStringContainsString('Selamat wisuda', $message);
+        $this->assertStringContainsString('205.000', $message);
     }
 
     public function test_admin_master_data_routes_require_authentication(): void

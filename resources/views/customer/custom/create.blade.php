@@ -9,7 +9,7 @@
     </div>
     <div class="estimate-panel">
         @if($whatsappUrl)
-            <a class="button" href="{{ $whatsappUrl }}" target="_blank" rel="noopener">Buka WhatsApp untuk konsultasi</a>
+            <a class="button" href="{{ $whatsappUrl }}" target="_blank" rel="noopener noreferrer">Buka WhatsApp untuk konsultasi</a>
         @else
             <div class="alert alert-error">Nomor WhatsApp bisnis belum dikonfigurasi. Admin dapat mengatur nomor melalui Pengaturan.</div>
         @endif

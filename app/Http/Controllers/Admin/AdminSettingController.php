@@ -19,8 +19,8 @@ class AdminSettingController extends Controller
     {
         $admin = Auth::guard('admin')->user();
         $settings = [
-            'whatsapp_number' => BusinessSetting::get('whatsapp_number'),
-            'shop_address' => BusinessSetting::get('shop_address'),
+            'whatsapp_number' => BusinessSetting::get('whatsapp_number') ?: config('services.bloome.whatsapp_number'),
+            'shop_address' => BusinessSetting::get('shop_address') ?: config('services.bloome.shop_address'),
             'operational_hours' => BusinessSetting::get('operational_hours'),
         ];
         return view('admin.settings.index', compact('admin', 'settings'));

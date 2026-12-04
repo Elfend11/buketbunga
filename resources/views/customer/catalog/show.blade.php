@@ -29,64 +29,19 @@
             @endif
         @elseif($product->image_path)
             @php
-                $isDemoImage = str_starts_with($product->image_path, 'demo/');
-                $productImageUrl = $isDemoImage
+                $isLocalImage = str_starts_with($product->image_path, 'demo/') || str_starts_with($product->image_path, 'bloome/');
+                $productImageUrl = $isLocalImage
                     ? asset('images/' . $product->image_path)
                     : \Illuminate\Support\Facades\Storage::disk('public')->url($product->image_path);
-                $productImageAlt = $isDemoImage
-                    ? 'Foto demonstrasi ' . $product->name . ', bukan foto asli BLOOMÉ'
-                    : $product->name;
-                $demoGalleryAdditions = [
-                    'pastel-dream-bouquet' => [
-                        ['path' => 'demo/flowers/mixed-rose-bouquet.webp', 'alt' => 'buket mawar merah muda dan bunga ungu'],
-                        ['path' => 'demo/flowers/tulip-bouquet.webp', 'alt' => 'buket tulip warna-warni'],
-                    ],
-                    'mawar-merona-elegance' => [
-                        ['path' => 'demo/flowers/mixed-rose-bouquet.webp', 'alt' => 'buket mawar merah muda dan bunga ungu'],
-                    ],
-                ];
-                $demoGallery = $isDemoImage
-                    ? array_merge(
-                        [['src' => $productImageUrl, 'alt' => $productImageAlt]],
-                        array_map(
-                            fn ($image) => [
-                                'src' => asset('images/' . $image['path']),
-                                'alt' => 'Foto demonstrasi ' . $image['alt'] . ', bukan foto asli BLOOMÉ',
-                            ],
-                            $demoGalleryAdditions[$product->slug] ?? []
-                        )
-                    )
-                    : [];
             @endphp
             <div class="gallery-main">
                 <img data-gallery-main src="{{ $productImageUrl }}"
-                     alt="{{ $productImageAlt }}"
-                     width="{{ str_ends_with($product->image_path, 'mawar-merah.webp') ? 768 : 1600 }}"
-                     height="{{ str_ends_with($product->image_path, 'mawar-merah.webp') ? 1024 : 900 }}">
-                @if($isDemoImage)
-                    <span class="demo-image-label">Foto demonstrasi · bukan foto asli BLOOMÉ</span>
-                @endif
+                     alt="{{ $product->name }}"
+                     width="1200" height="1600">
             </div>
-            @if(count($demoGallery) > 1)
-                <div class="gallery-thumbnails" role="list" aria-label="Pilih foto demonstrasi">
-                    @foreach($demoGallery as $index => $image)
-                        <button type="button"
-                                class="gallery-thumbnail"
-                                role="listitem"
-                                data-gallery-thumb
-                                data-image-src="{{ $image['src'] }}"
-                                data-image-alt="{{ $image['alt'] }}"
-                                aria-label="Tampilkan foto {{ $index + 1 }} dari {{ count($demoGallery) }}"
-                                aria-pressed="{{ $index === 0 ? 'true' : 'false' }}">
-                            <img src="{{ $image['src'] }}" alt="" width="160" height="160" loading="lazy" decoding="async">
-                        </button>
-                    @endforeach
-                </div>
-            @endif
         @else
             <div class="gallery-fallback" role="img" aria-label="Foto {{ $product->name }} belum tersedia">
                 <span>BLOOMÉ</span>
-                <small>Foto belum tersedia</small>
             </div>
         @endif
     </div>
@@ -159,7 +114,7 @@
             <div class="estimate-panel">
                 <div class="estimate-price"><span>Estimasi harga</span><span data-estimated-total>Rp {{ number_format((float) $product->price, 0, ',', '.') }}</span></div>
                 <p>Harga akhir dikonfirmasi pemilik melalui WhatsApp.</p>
-                <a class="button" data-whatsapp-link href="{{ $whatsappUrl ?? '#' }}" target="_blank" rel="noopener" @if(!$whatsappUrl)aria-disabled="true"@endif>Pesan via WhatsApp</a>
+                <a class="button" data-whatsapp-link href="{{ $whatsappUrl ?? '#' }}" target="_blank" rel="noopener noreferrer" @if(!$whatsappUrl)aria-disabled="true"@endif>Pesan via WhatsApp</a>
                 <button class="button button-secondary" type="button" data-estimator-retry hidden>Coba lagi</button>
                 <p data-whatsapp-message class="muted" role="status" aria-live="polite" aria-atomic="true">
                     @if($hasRequiredOptions && !$whatsappUrl)
@@ -188,13 +143,10 @@
                 <article class="product-card">
                     <a class="product-image" href="{{ route('catalog.show', $related->slug) }}">
                         @if($related->image_path)
-                            @php $isDemoImage = str_starts_with($related->image_path, 'demo/'); @endphp
-                            <img src="{{ $isDemoImage ? asset('images/' . $related->image_path) : \Illuminate\Support\Facades\Storage::disk('public')->url($related->image_path) }}"
-                                 alt="{{ $isDemoImage ? 'Foto demonstrasi ' . $related->name . ', bukan foto asli BLOOMÉ' : $related->name }}"
-                                 loading="lazy" decoding="async">
-                            @if($isDemoImage)
-                                <span class="demo-image-label" aria-hidden="true">Foto demonstrasi</span>
-                            @endif
+                            @php $isLocalImage = str_starts_with($related->image_path, 'demo/') || str_starts_with($related->image_path, 'bloome/'); @endphp
+                            <img src="{{ $isLocalImage ? asset('images/' . $related->image_path) : \Illuminate\Support\Facades\Storage::disk('public')->url($related->image_path) }}"
+                                 alt="{{ $related->name }}"
+                                 width="1200" height="1600" loading="lazy" decoding="async">
                         @else
                             <span class="product-image-fallback">BLOOMÉ</span>
                         @endif
