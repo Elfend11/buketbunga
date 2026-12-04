@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Category;
 use App\Models\Product;
 use Illuminate\Http\Request;
 
@@ -14,21 +13,13 @@ class HomeController extends Controller
      */
     public function index()
     {
-        // 6 produk buket unggulan yang sedang aktif
         $featuredProducts = Product::visibleInCatalog()
             ->with('category')
             ->latest()
-            ->take(6)
+            ->take(4)
             ->get();
 
-        // Kategori buket untuk showcase
-        $categories = Category::active()
-            ->withCount([
-                'products as available_products_count' => fn ($query) => $query->where('is_available', true),
-            ])
-            ->get();
-
-        return view('customer.home', compact('featuredProducts', 'categories'));
+        return view('customer.home', compact('featuredProducts'));
     }
 }
 

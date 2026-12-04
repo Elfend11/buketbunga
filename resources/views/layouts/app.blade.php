@@ -22,9 +22,7 @@
             <nav class="main-nav" id="main-navigation" data-main-nav aria-label="Navigasi utama">
                 <a href="{{ route('home') }}">Beranda</a>
                 <a href="{{ route('catalog.index') }}">Katalog</a>
-                <a href="{{ route('custom.create') }}">Konsultasi Custom</a>
                 <a href="{{ route('static.about') }}">Tentang</a>
-                <a href="{{ route('static.contact') }}">Kontak</a>
             </nav>
         </div>
     </header>
@@ -34,25 +32,7 @@
     </main>
 
     <footer class="site-footer">
-        <div class="container">
-            <div class="footer-grid">
-                <div>
-                    <a class="brand" href="{{ route('home') }}">BLOOMÉ</a>
-                    <p>Flowers & Stories</p>
-                </div>
-                <div>
-                    <h3>Jelajahi</h3>
-                    <p><a href="{{ route('catalog.index') }}">Katalog</a></p>
-                    <p><a href="{{ route('custom.create') }}">Konsultasi Custom</a></p>
-                </div>
-                <div>
-                    <h3>Toko Bunga</h3>
-                    <p><a href="{{ route('static.about') }}">Tentang BLOOMÉ</a></p>
-                    <p><a href="{{ route('static.contact') }}">Kontak</a></p>
-                </div>
-            </div>
-            <div class="footer-bottom">BLOOMÉ — Flowers & Stories, Samarinda</div>
-        </div>
+        <a class="brand footer-signature" href="{{ route('home') }}">BLOOMÉ</a>
     </footer>
 
     @stack('scripts')

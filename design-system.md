@@ -170,11 +170,29 @@ graph LR
   - *Tersedia* : Background `#E5F4E7`, Teks `#4E8E50` (Hijau).
   - *Habis / Slot Penuh* : Background `#FCE8E9`, Teks `#C94A55` (Merah).
 - Judul produk (H4), harga dasar (IDR tebal), dan tombol "Pilih & Personalisasi".
+- Harga ditampilkan dari data katalog dan tetap dikonfirmasi bersama ketersediaan serta pengiriman melalui WhatsApp.
+- Kartu produk yang memiliki halaman detail menautkan ke alur personalisasi; kartu yang tidak memiliki detail tidak menampilkan kontrol yang seolah dapat dipesan.
 
-### 6.5 Navigasi (Navigation Components)
-1. **Customer Navbar:** Header mengambang (*sticky floating header*), latar putih transparan dengan efek kaca (*backdrop-filter: blur(10px); background: rgba(255, 252, 251, 0.95);*), logo BLOOMÉ Burgundy, tautan navigasi (Beranda, Katalog, Custom Bouquet, Tentang Kami, Kontak).
-2. **Customer Footer:** Nuansa anggun `#642D36` (Burgundy) atau `#FFF5F6`, memuat alamat butik Samarinda (Jl. Cipto Mangunkusumo), jam kerja operasional, dan tautan sosial media resmi.
+### 6.5 Beranda & Katalog
+- Beranda menampilkan hero dengan satu fokus foto dan maksimal empat kartu unggulan dari data katalog. Section kategori dan cerita tidak ditampilkan berulang pada beranda.
+- Jika katalog lokal belum memiliki data produk, foto bunga tambahan ditampilkan sebagai galeri visual tanpa nama, harga, atau tautan produk baru.
+- Foto stok yang memiliki atribusi dipisahkan ke bagian inspirasi floral, bukan dipetakan sebagai foto produk. Sumber dan lisensi tetap dicatat di `docs/05-ui-ux/ASSET-CREDITS.md`.
+- Katalog menyediakan pencarian nama/deskripsi, filter kategori, sorting harga, jumlah hasil, dan empty state yang tetap mengarahkan pengguna ke pilihan berikutnya.
+- Kartu memakai foto portrait rasio konsisten, latar warm white, radius `16px`, dan bayangan burgundy lembut. Hover hanya memberi zoom ringan pada foto.
+- Badge kategori memakai sage transparan sebagai aksen botanical; harga ditampilkan bersama nama produk dan dapat dikonfirmasi melalui alur WhatsApp.
+- Pencarian, filter kategori, sorting, dan tombol terapkan memakai kontrol berlabel dengan ukuran sentuh yang nyaman; susunan kontrol mobile menjaga seluruh input tetap di dalam viewport.
+- Grid produk memakai dua kolom pada mobile/tablet, tiga kolom pada desktop, dan empat kolom pada layar lebar. Dua kolom mobile dipakai karena gambar buket portrait tetap terbaca pada lebar kartu tersebut.
+- Galeri foto visual memakai scroll horizontal native dan scroll-snap agar tetap ringkas, dapat digeser di mobile, serta tidak menambah kontrol dekoratif.
+- Hero Beranda, header Katalog, dan pembuka Tentang menggunakan slideshow foto lokal berlisensi, dengan indikator dan jeda tujuh detik; sumber setiap slide dicatat di `docs/05-ui-ux/ASSET-CREDITS.md`.
+
+### 6.6 Navigasi (Navigation Components)
+1. **Customer Navbar:** Header mengambang (*sticky floating header*), latar putih transparan dengan efek kaca (*backdrop-filter: blur(10px); background: rgba(255, 252, 251, 0.95);*), logo BLOOMÉ Burgundy, serta tiga tautan utama (Beranda, Katalog, Tentang). Navigasi mobile mempertahankan urutan dan label yang sama.
+2. **Customer Footer:** Penutup minimal berisi signature BLOOMÉ saja, memakai Burgundy editorial pada latar transparan. Tautan kontak dan konsultasi tetap tersedia pada halaman/alur terkait, bukan pada footer.
 3. **Admin Dashboard Layout:** Sidebar tetap di sisi kiri dengan latar `#F6DDE3` (Soft Pink), teks dan ikon aktif `#642D36`, container konten putih `#FFFCFB`, dan header ringkas yang menampilkan profil Nabila Febriyani serta tombol logout aman.
+
+### 6.7 Halaman Tentang
+- Hero editorial menyeimbangkan deskripsi BLOOMÉ dengan satu foto buket lokal, tanpa mengubah isi deskripsi utama.
+- Email, WhatsApp, dan alamat ditampilkan dalam bagian informasi bisnis bernuansa blush dengan ikon garis Burgundy; tautan kontak tetap dapat diakses dan tidak menjadi kumpulan kartu dashboard.
 
 ---
 
@@ -194,7 +212,8 @@ graph LR
 ## 8. Panduan Desain Responsif (Responsive Breakpoints)
 
 - **Mobile View (≤ 576px):**
-  - Kartu produk buket ditampilkan 1 kolom penuh (lebar 100%) untuk tampilan foto yang maksimal.
+  - Katalog dan pilihan rangkaian memakai 2 kolom jika ruang memadai; filter tersusun dua kolom dan tombol tampil penuh di bawahnya.
+  - Bagian yang membutuhkan ruang lebar, seperti detail produk dan konfigurator, tetap memakai 1 kolom.
   - Kartu ringkasan estimasi harga dapat diposisikan sebagai *sticky bottom bar* di layar smartphone agar tombol WhatsApp selalu terlihat dan mudah ditekan (*thumb-friendly*).
 - **Tablet View (768px – 992px):**
   - Kartu buket ditampilkan 2 kolom simetris.

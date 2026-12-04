@@ -23,7 +23,7 @@ Sebagai butik bunga artisan di Kota Samarinda, mayoritas pelanggan (>70%) mengak
 graph LR
     subgraph MobileBreak ["1. Mobile Viewport (≤ 767px)"]
         M1["Header Ringkas + Hamburger Menu"]
-        M2["Grid Produk: 1 Kolom Penuh"]
+        M2["Grid Produk: 2 Kolom"]
         M3["Tabel: Horizontal Scroll / Card Stack"]
         M4["Formulir: 1 Kolom Vertikal"]
     end
@@ -37,7 +37,7 @@ graph LR
 
     subgraph DesktopBreak ["3. Desktop Viewport (≥ 1024px)"]
         D1["Full Sticky Glassmorphism Header"]
-        D2["Grid Produk: 3 Kolom Elegan"]
+        D2["Grid Produk: 3-4 Kolom"]
         D3["Dashboard: 4 Kolom Metrik Sejajar"]
         D4["Admin Sidebar Tetap di Sisi Kiri"]
     end
@@ -45,10 +45,10 @@ graph LR
 
 ### 2.1 Spesifikasi Breakpoint CSS Media Queries
 ```css
-/* Mobile First Base Styles (Smartphone: 360px - 767px) */
+/* Mobile First Base Styles (Smartphone: 320px - 767px) */
 :root {
   --container-max-width: 100%;
-  --grid-columns: 1;
+  --grid-columns: 2;
 }
 
 /* Tablet Breakpoint (iPad / Android Tablet: 768px - 1023px) */
@@ -71,9 +71,15 @@ graph LR
 @media (min-width: 1280px) {
   :root {
     --container-max-width: 1200px;
+    --grid-columns: 4;
   }
 }
 ```
+
+Pada katalog lokal yang belum memiliki data produk, seluruh foto relevan disajikan
+sebagai galeri visual tanpa metadata produk atau harga baru. Galeri memakai
+scroll horizontal native dan `scroll-snap` agar tetap ringkas dan nyaman digeser
+di layar sentuh; sumber foto inspirasi tetap tersedia pada dokumen kredit aset.
 
 ---
 

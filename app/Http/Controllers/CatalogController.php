@@ -24,11 +24,21 @@ class CatalogController extends Controller
             ->whereHas('category', fn ($query) => $query->active())
             ->with('category');
         $hasCatalogProducts = (clone $query)->exists();
+        $search = $request->query('q');
+        $search = is_string($search) ? trim($search) : '';
 
         // Filter berdasarkan kategori
         if ($request->filled('kategori')) {
             $query->whereHas('category', function ($q) use ($request) {
                 $q->where('slug', $request->kategori);
+            });
+        }
+
+        if ($search !== '') {
+            $query->where(function ($query) use ($search) {
+                $query->where('name', 'like', '%' . $search . '%')
+                    ->orWhere('description', 'like', '%' . $search . '%')
+                    ->orWhereHas('category', fn ($categoryQuery) => $categoryQuery->where('name', 'like', '%' . $search . '%'));
             });
         }
 
@@ -60,10 +70,22 @@ class CatalogController extends Controller
             }
 
             $demoProducts = $this->demoProducts($demoCategory);
+            $demoCategory->setAttribute('available_products_count', $demoProducts->count());
 
             if ($request->filled('kategori')) {
                 $demoProducts = $demoProducts
                     ->filter(fn (Product $product) => $product->category->slug === $request->input('kategori'))
+                    ->values();
+            }
+
+            if ($search !== '') {
+                $needle = mb_strtolower($search);
+                $demoProducts = $demoProducts
+                    ->filter(function (Product $product) use ($needle) {
+                        return str_contains(mb_strtolower($product->name), $needle)
+                            || str_contains(mb_strtolower((string) $product->description), $needle)
+                            || str_contains(mb_strtolower($product->category->name), $needle);
+                    })
                     ->values();
             }
 
@@ -85,12 +107,16 @@ class CatalogController extends Controller
             $isDemoCatalog = true;
         }
 
-        return view('customer.catalog.index', compact('products', 'categories', 'isDemoCatalog'));
+        $visualGallery = config('catalog.visual_gallery');
+
+        return view('customer.catalog.index', compact('products', 'categories', 'isDemoCatalog', 'visualGallery'));
     }
 
     private function demoProducts(Category $category): Collection
     {
         return collect(config('catalog.demo_products'))
+            ->filter(fn (array $attributes) => str_starts_with($attributes['image_path'], 'bloome/')
+                && $attributes['image_path'] !== 'bloome/buket-hadiah-kecantikan.jpeg')
             ->map(function (array $attributes) use ($category) {
                 $attributes['category_id'] = $category->getKey();
                 $product = new Product($attributes);

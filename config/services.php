@@ -2,7 +2,9 @@
 
 return [
     'bloome' => [
-        'whatsapp_number' => env('BLOOME_WHATSAPP_NUMBER'),
+        'whatsapp_number' => env('BLOOME_WHATSAPP_NUMBER') ?: '081545075771',
+        'contact_email' => env('BLOOME_CONTACT_EMAIL') ?: 'nabilafebriyaniadhaamanda@gmail.com',
+        'shop_address' => env('BLOOME_STORE_ADDRESS') ?: 'Jalan Cipto Mangunkusumo, Simpang Tiga, Loa Janan Ilir, Kota Samarinda, Kalimantan Timur',
     ],
 
     /*
