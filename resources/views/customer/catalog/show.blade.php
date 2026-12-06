@@ -56,6 +56,14 @@
             <p class="detail-description">{{ $product->description }}</p>
         @endif
 
+        @if($errors->any())
+            <div class="alert alert-error">
+                @foreach($errors->all() as $error)
+                    <div>{{ $error }}</div>
+                @endforeach
+            </div>
+        @endif
+
         @if($product->is_available)
         <form class="form-grid" data-estimator-form action="{{ route('catalog.estimate', $product->slug) }}" method="POST">
             @csrf
@@ -107,27 +115,32 @@
             @endforeach
 
             <label>
+                Jumlah buket
+                <input type="number" name="quantity" value="1" min="1" max="50">
+            </label>
+
+            <label>
                 Catatan khusus
                 <textarea name="note" maxlength="1000" placeholder="Pesan kartu, warna, atau instruksi khusus"></textarea>
             </label>
 
             <div class="estimate-panel">
                 <div class="estimate-price"><span>Estimasi harga</span><span data-estimated-total>Rp {{ number_format((float) $product->price, 0, ',', '.') }}</span></div>
-                <p>Harga akhir dikonfirmasi pemilik melalui WhatsApp.</p>
-                <a class="button" data-whatsapp-link href="{{ $whatsappUrl ?? '#' }}" target="_blank" rel="noopener noreferrer" @if(!$whatsappUrl)aria-disabled="true"@endif>Pesan via WhatsApp</a>
+                <p>Lanjutkan pilihan ini ke ruang chat BLOOMÉ untuk konfirmasi dan pemesanan dengan owner.</p>
+                <a class="button" data-chat-order-link href="{{ $chatOrderUrl ?? '#' }}" @if(!$chatOrderUrl)aria-disabled="true"@endif>Pesan lewat Chat</a>
                 <button class="button button-secondary" type="button" data-estimator-retry hidden>Coba lagi</button>
-                <p data-whatsapp-message class="muted" role="status" aria-live="polite" aria-atomic="true">
-                    @if($hasRequiredOptions && !$whatsappUrl)
-                        Pilih personalisasi wajib sebelum melanjutkan ke WhatsApp.
-                    @elseif(!$whatsappUrl)
-                        Nomor WhatsApp bisnis belum dikonfigurasi.
+                <p data-estimator-message class="muted" role="status" aria-live="polite" aria-atomic="true">
+                    @if($hasRequiredOptions && !$chatOrderUrl)
+                        Pilih personalisasi wajib sebelum melanjutkan ke chat pemesanan.
+                    @elseif(!Auth::guard('web')->check())
+                        Anda akan diminta masuk atau mendaftar sebelum ruang chat pemesanan dibuka.
                     @endif
                 </p>
             </div>
         </form>
         @else
             <div class="unavailable-panel" role="status">
-                <p>Rangkaian ini belum tersedia untuk dikonfigurasi atau diteruskan ke WhatsApp.</p>
+                <p>Rangkaian ini belum tersedia untuk dikonfigurasi atau dipesan sementara waktu.</p>
                 <a class="button button-secondary" href="{{ route('catalog.index') }}">Lihat rangkaian lain</a>
             </div>
         @endif

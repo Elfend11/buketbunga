@@ -24,10 +24,32 @@
                 <a href="{{ route('catalog.index') }}">Katalog</a>
                 <a href="{{ route('static.about') }}">Tentang</a>
             </nav>
+            <div class="nav-account" aria-label="Akun dan chat pelanggan">
+                @auth('web')
+                    <a class="nav-pill" href="{{ route('chat.index') }}">Chat</a>
+                    <a class="nav-pill" href="{{ route('orders.index') }}">Pesanan</a>
+                    <span class="nav-user-name">{{ Auth::guard('web')->user()->name }}</span>
+                    <form method="POST" action="{{ route('logout') }}">
+                        @csrf
+                        <button class="nav-link-btn" type="submit">Keluar</button>
+                    </form>
+                @else
+                    <a class="nav-link" href="{{ route('login') }}">Masuk</a>
+                    <a class="nav-pill nav-pill--primary" href="{{ route('register') }}">Daftar</a>
+                @endauth
+            </div>
         </div>
     </header>
 
     <main>
+        @if(session('success') || session('info') || session('error') || session('warning'))
+            <div class="container flash-stack">
+                @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
+                @if(session('info'))<div class="alert alert-info">{{ session('info') }}</div>@endif
+                @if(session('error'))<div class="alert alert-error">{{ session('error') }}</div>@endif
+                @if(session('warning'))<div class="alert alert-warning">{{ session('warning') }}</div>@endif
+            </div>
+        @endif
         @yield('content')
     </main>
 

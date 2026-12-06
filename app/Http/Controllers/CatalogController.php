@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\Category;
 use App\Models\Product;
 use App\Services\PriceEstimatorService;
-use App\Services\WhatsAppLinkGeneratorService;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -130,7 +129,7 @@ class CatalogController extends Controller
      * Menampilkan Detail Spesifikasi Bunga, Harga, dan Ketersediaan
      * Task ID: ARC-006 / UX-016
      */
-    public function show(string $slug, WhatsAppLinkGeneratorService $whatsapp)
+    public function show(string $slug)
     {
         $product = Product::with([
             'category',
@@ -155,19 +154,14 @@ class CatalogController extends Controller
         $hasRequiredOptions = $product->personalizationOptions
             ->contains(fn ($option) => (bool) $option->is_required);
 
-        $whatsappUrl = !$product->is_available || $hasRequiredOptions
+        $chatOrderUrl = !$product->is_available || $hasRequiredOptions
             ? null
-            : $whatsapp->generateCatalogOrderLink(
-                $product,
-                [],
-                [],
-                (float) $product->price
-            );
+            : route('chat.start', ['product' => $product->slug, 'quantity' => 1]);
 
         return view('customer.catalog.show', compact(
             'product',
             'relatedProducts',
-            'whatsappUrl',
+            'chatOrderUrl',
             'hasRequiredOptions'
         ));
     }
@@ -175,7 +169,6 @@ class CatalogController extends Controller
     public function estimate(
         Request $request,
         PriceEstimatorService $estimator,
-        WhatsAppLinkGeneratorService $whatsapp,
         string $slug
     ) {
         $product = Product::visibleInCatalog()->with('category')->where('slug', $slug)->firstOrFail();
@@ -184,6 +177,7 @@ class CatalogController extends Controller
             'option_value_ids' => ['nullable', 'array'],
             'add_on_ids' => ['nullable', 'array'],
             'add_on_ids.*' => ['integer'],
+            'quantity' => ['nullable', 'integer', 'min:1', 'max:50'],
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -211,23 +205,26 @@ class CatalogController extends Controller
             }
         }
 
+        $quantity = max(1, min(50, (int) ($validated['quantity'] ?? 1)));
         $estimation = $estimator->estimate(
             $product,
             $selectedOptionValueIds,
             $validated['add_on_ids'] ?? []
         );
 
-        $optionNames = collect($estimation['option_values'])->pluck('name')->all();
-        $addOnNames = collect($estimation['add_ons'])->pluck('name')->all();
-        $whatsappUrl = $whatsapp->generateCatalogOrderLink(
-            $product,
-            $optionNames,
-            $addOnNames,
-            (float) $estimation['estimated_total'],
-            $validated['note'] ?? null
-        );
-
-        $estimation['whatsapp_url'] = $whatsappUrl;
+        $unitTotal = (float) $estimation['estimated_total'];
+        $estimation['quantity'] = $quantity;
+        $estimation['unit_estimated_total'] = $unitTotal;
+        $estimation['estimated_total'] = $unitTotal * $quantity;
+        $estimation['chat_order_url'] = route('chat.start', array_filter([
+            'product' => $product->slug,
+            'option_value_ids' => collect($estimation['option_values'])->pluck('id')->all(),
+            'add_on_ids' => collect($estimation['add_ons'])->pluck('id')->all(),
+            'quantity' => $quantity,
+            'note' => isset($validated['note']) && trim((string) $validated['note']) !== ''
+                ? trim((string) $validated['note'])
+                : null,
+        ], fn ($value) => $value !== null && $value !== []));
 
         return response()->json($estimation);
     }

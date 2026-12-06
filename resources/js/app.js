@@ -31,6 +31,40 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    document.querySelectorAll('[data-password-toggle]').forEach((toggle) => {
+        toggle.addEventListener('click', () => {
+            const field = toggle.closest('.password-field');
+            const input = field ? field.querySelector('input') : null;
+            if (!input) return;
+
+            const show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            toggle.setAttribute('aria-pressed', String(show));
+
+            const currentLabel = toggle.getAttribute('aria-label') || 'kata sandi';
+            const subject = currentLabel.replace(/^(tampilkan|sembunyikan)\s+/i, '');
+            toggle.setAttribute('aria-label', (show ? 'Sembunyikan ' : 'Tampilkan ') + subject);
+        });
+    });
+
+    document.querySelectorAll('[data-chat-sidebar-toggle]').forEach((toggle) => {
+        const shell = toggle.closest('[data-chat-shell]');
+        const sidebar = shell ? shell.querySelector('[data-chat-sidebar]') : null;
+        if (!sidebar) return;
+
+        const setOpen = (open) => {
+            sidebar.classList.toggle('is-open', open);
+            toggle.setAttribute('aria-expanded', String(open));
+        };
+
+        toggle.addEventListener('click', () => {
+            setOpen(!sidebar.classList.contains('is-open'));
+        });
+        sidebar.addEventListener('click', (event) => {
+            if (event.target.closest('a')) setOpen(false);
+        });
+    });
+
     document.querySelectorAll('[data-photo-slideshow]').forEach((slideshow) => {
         const slides = Array.from(slideshow.querySelectorAll('[data-photo-slide]'));
         const dots = Array.from(slideshow.querySelectorAll('[data-photo-to]'));
@@ -133,34 +167,274 @@ document.addEventListener('DOMContentLoaded', () => {
         revealItems.forEach((item) => item.classList.add('is-revealed'));
     }
 
+    document.querySelectorAll('[data-chat-shell]').forEach((shell) => {
+        const messagesElement = shell.querySelector('[data-chat-messages]');
+        if (!messagesElement) return;
+
+        const messagesUrl = shell.dataset.messagesUrl;
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+        const pollInterval = Math.max(2000, Number(shell.dataset.pollInterval) || 4000);
+        let lastId = Number(shell.dataset.lastId) || 0;
+        let pollTimer = null;
+        let requestInFlight = false;
+
+        const nearBottom = (threshold = 120) => (
+            messagesElement.scrollHeight - messagesElement.scrollTop - messagesElement.clientHeight < threshold
+        );
+
+        const scrollToBottom = () => {
+            messagesElement.scrollTop = messagesElement.scrollHeight;
+        };
+
+        const watchImages = (root, keepPinned) => {
+            root.querySelectorAll('img').forEach((image) => {
+                if (image.complete) return;
+                image.addEventListener('load', () => {
+                    if (keepPinned && nearBottom(320)) scrollToBottom();
+                }, { once: true });
+            });
+        };
+
+        const updateConversationStatus = (conversation) => {
+            if (!conversation || !conversation.status) return;
+            const statusElement = shell.querySelector('[data-chat-status]');
+            if (!statusElement) return;
+            statusElement.textContent = conversation.status_label || conversation.status;
+            statusElement.className = 'status status--' + conversation.status;
+        };
+
+        const appendMessages = (messages, options = {}) => {
+            if (!Array.isArray(messages) || messages.length === 0) return;
+            const forceScroll = options.forceScroll === true;
+            const shouldScroll = forceScroll || nearBottom();
+            messages.forEach((message) => {
+                const messageId = Number(message.id) || 0;
+                if (!message.html || messagesElement.querySelector('[data-message-id="' + messageId + '"]')) {
+                    return;
+                }
+                const wrapper = document.createElement('div');
+                wrapper.innerHTML = message.html.trim();
+                const element = wrapper.firstElementChild;
+                if (!element) return;
+                messagesElement.appendChild(element);
+                lastId = Math.max(lastId, messageId);
+            });
+            shell.dataset.lastId = String(lastId);
+            if (shouldScroll) scrollToBottom();
+            watchImages(messagesElement, shouldScroll);
+        };
+
+        const poll = async () => {
+            if (!messagesUrl || requestInFlight || document.hidden) return;
+            requestInFlight = true;
+            try {
+                const response = await fetch(messagesUrl + '?after_id=' + encodeURIComponent(lastId), {
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                });
+                if (!response.ok) return;
+                const payload = await response.json().catch(() => null);
+                if (!payload) return;
+                appendMessages(payload.messages || []);
+                updateConversationStatus(payload.conversation);
+            } catch (error) {
+                // Jaringan sementara terputus: polling berikutnya akan mencoba lagi.
+            } finally {
+                requestInFlight = false;
+            }
+        };
+
+        const startPolling = () => {
+            if (pollTimer !== null || document.hidden) return;
+            pollTimer = window.setInterval(() => { void poll(); }, pollInterval);
+        };
+
+        const stopPolling = () => {
+            if (pollTimer === null) return;
+            window.clearInterval(pollTimer);
+            pollTimer = null;
+        };
+
+        const resetImagePreview = (form) => {
+            if (!form) return;
+            const input = form.querySelector('[data-image-input]');
+            const wrap = form.querySelector('[data-image-preview-wrap]');
+            const image = wrap ? wrap.querySelector('[data-image-preview]') : null;
+            const name = wrap ? wrap.querySelector('[data-image-name]') : null;
+
+            if (input && input.dataset.previewUrl) {
+                URL.revokeObjectURL(input.dataset.previewUrl);
+                delete input.dataset.previewUrl;
+            }
+            if (image) {
+                image.removeAttribute('src');
+                image.alt = 'Pratinjau foto yang akan dikirim';
+            }
+            if (name) name.textContent = '';
+            if (wrap) wrap.hidden = true;
+        };
+
+        const updateImagePreview = (input) => {
+            const form = input.closest('form');
+            if (!form) return;
+            resetImagePreview(form);
+
+            const file = input.files && input.files[0];
+            if (!file || !file.type.startsWith('image/')) return;
+
+            const wrap = form.querySelector('[data-image-preview-wrap]');
+            const image = wrap ? wrap.querySelector('[data-image-preview]') : null;
+            if (!wrap || !image) return;
+
+            const previewUrl = URL.createObjectURL(file);
+            input.dataset.previewUrl = previewUrl;
+            image.src = previewUrl;
+            image.alt = 'Pratinjau ' + file.name;
+
+            const name = wrap.querySelector('[data-image-name]');
+            if (name) {
+                const size = file.size >= 1024 * 1024
+                    ? (file.size / (1024 * 1024)).toFixed(1) + ' MB'
+                    : Math.max(1, Math.round(file.size / 1024)) + ' KB';
+                name.textContent = file.name + ' · ' + size;
+            }
+            wrap.hidden = false;
+        };
+
+        shell.querySelectorAll('[data-image-input]').forEach((input) => {
+            input.addEventListener('change', () => updateImagePreview(input));
+        });
+
+        shell.addEventListener('click', (event) => {
+            const clearButton = event.target.closest('[data-image-clear]');
+            if (!clearButton) return;
+            const form = clearButton.closest('form');
+            const input = form ? form.querySelector('[data-image-input]') : null;
+            if (input) input.value = '';
+            resetImagePreview(form);
+        });
+
+        shell.addEventListener('submit', async (event) => {
+            const form = event.target.closest('form[data-chat-ajax]');
+            if (!form || !shell.contains(form)) return;
+            event.preventDefault();
+
+            const submitButton = form.querySelector('button[type="submit"]');
+            const previousLabel = submitButton ? submitButton.textContent : '';
+            const existingError = form.querySelector('.chat-inline-error');
+            if (existingError) existingError.remove();
+
+            if (submitButton) {
+                submitButton.disabled = true;
+                submitButton.textContent = 'Mengirim...';
+            }
+
+            try {
+                const response = await fetch(form.action, {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: new FormData(form),
+                });
+                const payload = await response.json().catch(() => null);
+
+                if (response.status === 422) {
+                    const errors = payload && payload.errors && typeof payload.errors === 'object'
+                        ? Object.values(payload.errors).flatMap((value) => Array.isArray(value) ? value : [value])
+                        : [];
+                    const error = document.createElement('div');
+                    error.className = 'alert alert-error chat-inline-error';
+                    error.textContent = errors.filter((message) => typeof message === 'string').join(' ')
+                        || 'Periksa kembali isian lalu coba lagi.';
+                    form.prepend(error);
+                    return;
+                }
+
+                if (!response.ok || !payload) {
+                    const error = document.createElement('div');
+                    error.className = 'alert alert-error chat-inline-error';
+                    error.textContent = 'Pesan belum dapat dikirim. Periksa koneksi lalu coba lagi.';
+                    form.prepend(error);
+                    return;
+                }
+
+                appendMessages(payload.messages || [], { forceScroll: true });
+                updateConversationStatus(payload.conversation);
+
+                const textField = form.querySelector('textarea[name="body"], input[name="caption"], textarea[name="caption"]');
+                if (textField) textField.value = '';
+                const fileField = form.querySelector('input[type="file"]');
+                if (fileField) {
+                    fileField.value = '';
+                    resetImagePreview(form);
+                }
+                const addressField = form.querySelector('textarea[name="address"]');
+                if (addressField) addressField.value = '';
+                const mapsField = form.querySelector('input[name="maps_url"]');
+                if (mapsField) mapsField.value = '';
+                const details = form.closest('details');
+                if (details && form.classList.contains('chat-location-form')) details.removeAttribute('open');
+            } catch (error) {
+                const inlineError = document.createElement('div');
+                inlineError.className = 'alert alert-error chat-inline-error';
+                inlineError.textContent = 'Pesan belum dapat dikirim. Periksa koneksi lalu coba lagi.';
+                form.prepend(inlineError);
+            } finally {
+                if (submitButton) {
+                    submitButton.disabled = false;
+                    submitButton.textContent = previousLabel;
+                }
+            }
+        });
+
+        watchImages(messagesElement, true);
+        window.requestAnimationFrame(scrollToBottom);
+        window.addEventListener('load', () => {
+            if (nearBottom(320)) scrollToBottom();
+        }, { once: true });
+        startPolling();
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) stopPolling();
+            else {
+                void poll();
+                startPolling();
+            }
+        });
+    });
+
     const form = document.querySelector('[data-estimator-form]');
     if (!form) return;
 
     const output = document.querySelector('[data-estimated-total]');
-    const whatsappLink = document.querySelector('[data-whatsapp-link]');
-    const whatsappMessage = document.querySelector('[data-whatsapp-message]');
+    const chatOrderLink = document.querySelector('[data-chat-order-link]');
+    const estimatorMessage = document.querySelector('[data-estimator-message]');
     const retryButton = document.querySelector('[data-estimator-retry]');
     let activeRequestController = null;
     let latestRequest = 0;
 
-    const disableWhatsAppLink = () => {
-        if (!whatsappLink) return;
-        whatsappLink.href = '#';
-        whatsappLink.setAttribute('aria-disabled', 'true');
+    const disableChatOrderLink = () => {
+        if (!chatOrderLink) return;
+        chatOrderLink.href = '#';
+        chatOrderLink.setAttribute('aria-disabled', 'true');
     };
 
     const showFailure = (message) => {
         if (output) output.textContent = '—';
-        disableWhatsAppLink();
-        if (whatsappMessage) whatsappMessage.textContent = message;
+        disableChatOrderLink();
+        if (estimatorMessage) estimatorMessage.textContent = message;
         if (retryButton) retryButton.hidden = false;
         const estimatePrice = document.querySelector('.estimate-price');
         if (estimatePrice) estimatePrice.classList.remove('is-updating');
     };
 
-    if (whatsappLink) {
-        whatsappLink.addEventListener('click', (event) => {
-            if (whatsappLink.getAttribute('aria-disabled') === 'true') {
+    if (chatOrderLink) {
+        chatOrderLink.addEventListener('click', (event) => {
+            if (chatOrderLink.getAttribute('aria-disabled') === 'true') {
                 event.preventDefault();
             }
         });
@@ -174,12 +448,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const estimatePrice = document.querySelector('.estimate-price');
         if (estimatePrice) estimatePrice.classList.add('is-updating');
 
-        if (whatsappLink) {
-            whatsappLink.setAttribute('aria-busy', 'true');
+        if (chatOrderLink) {
+            chatOrderLink.setAttribute('aria-busy', 'true');
         }
-        disableWhatsAppLink();
+        disableChatOrderLink();
         if (output) output.textContent = '—';
-        if (whatsappMessage) whatsappMessage.textContent = 'Menghitung estimasi...';
+        if (estimatorMessage) estimatorMessage.textContent = 'Menghitung estimasi...';
         if (retryButton) retryButton.hidden = true;
 
         const formData = new FormData(form);
@@ -192,6 +466,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const data = {
             option_value_ids: optionValueIds,
             add_on_ids: formData.getAll('add_on_ids').map(Number),
+            quantity: Math.max(1, Math.min(50, Number(formData.get('quantity')) || 1)),
             note: formData.get('note') || null,
         };
 
@@ -232,9 +507,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 !result
                 || typeof result !== 'object'
                 || !Number.isFinite(result.estimated_total)
-                || !Object.prototype.hasOwnProperty.call(result, 'whatsapp_url')
-                || (result.whatsapp_url !== null && typeof result.whatsapp_url !== 'string')
-                || (typeof result.whatsapp_url === 'string' && result.whatsapp_url.trim() === '')
+                || !Object.prototype.hasOwnProperty.call(result, 'chat_order_url')
+                || (result.chat_order_url !== null && typeof result.chat_order_url !== 'string')
+                || (typeof result.chat_order_url === 'string' && result.chat_order_url.trim() === '')
             ) {
                 showFailure('Respons estimasi tidak valid. Silakan coba lagi.');
                 return;
@@ -249,22 +524,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (estimatePrice) estimatePrice.classList.remove('is-updating');
             }
 
-            if (result.whatsapp_url) {
-                if (whatsappLink) {
-                    whatsappLink.href = result.whatsapp_url;
-                    whatsappLink.removeAttribute('aria-disabled');
+            if (result.chat_order_url) {
+                if (chatOrderLink) {
+                    chatOrderLink.href = result.chat_order_url;
+                    chatOrderLink.removeAttribute('aria-disabled');
                 }
-                if (whatsappMessage) whatsappMessage.textContent = '';
+                if (estimatorMessage) estimatorMessage.textContent = '';
             } else {
-                disableWhatsAppLink();
-                if (whatsappMessage) whatsappMessage.textContent = 'Nomor WhatsApp bisnis belum dikonfigurasi.';
+                disableChatOrderLink();
+                if (estimatorMessage) estimatorMessage.textContent = 'Pilihan belum lengkap untuk melanjutkan ke chat pemesanan.';
             }
         } catch (error) {
             if (requestId !== latestRequest || (error && error.name === 'AbortError')) return;
             showFailure('Estimasi sementara tidak dapat dihitung. Periksa koneksi lalu coba lagi.');
         } finally {
             if (requestId === latestRequest) {
-                if (whatsappLink) whatsappLink.removeAttribute('aria-busy');
+                if (chatOrderLink) chatOrderLink.removeAttribute('aria-busy');
                 activeRequestController = null;
             }
         }

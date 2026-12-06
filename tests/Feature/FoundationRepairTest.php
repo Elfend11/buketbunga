@@ -119,18 +119,29 @@ class FoundationRepairTest extends TestCase
 
     public function test_about_page_shows_business_contact_details_and_direct_links(): void
     {
+        config(['services.bloome.whatsapp_number' => '081545075771']);
+        BusinessSetting::query()->where('key', 'whatsapp_number')->delete();
+        $expectedUrl = app(\App\Services\WhatsAppLinkGeneratorService::class)->generateCustomConsultationLink();
+
         $response = $this->get(route('static.about'))
             ->assertOk()
             ->assertSee('BLOOMÉ — Flowers & Stories')
             ->assertSee('mailto:nabilafebriyaniadhaamanda@gmail.com', false)
             ->assertSee('081545075771')
-            ->assertSee('href="https://wa.me/628154075771"', false)
+            ->assertSee('href="' . $expectedUrl . '"', false)
+            ->assertSee('https://wa.me/6281545075771?', false)
             ->assertSee('Jl. Cipto Mangunkusumo, Simpang Tiga, Kec. Loa Janan Ilir, Kota Samarinda, Kalimantan Timur 75132')
             ->assertSee('Pelanggan dapat menjelajahi katalog, memilih personalisasi, melihat estimasi harga');
         $visibleText = mb_strtolower(html_entity_decode(strip_tags($response->getContent()), ENT_QUOTES, 'UTF-8'));
 
         $this->assertStringNotContainsString('demo', $visibleText);
         $this->assertStringNotContainsString('placeholder', $visibleText);
+
+        BusinessSetting::set('whatsapp_number', '6281234567890', 'contact');
+        $this->get(route('static.about'))
+            ->assertOk()
+            ->assertSee('6281234567890')
+            ->assertSee('https://wa.me/6281234567890?', false);
     }
 
     public function test_shared_layout_has_three_main_links_and_a_minimal_signature_footer(): void
@@ -163,12 +174,28 @@ class FoundationRepairTest extends TestCase
 
     public function test_contact_page_retains_business_contacts_and_whatsapp_action(): void
     {
+        config(['services.bloome.whatsapp_number' => '081545075771']);
+        BusinessSetting::query()->where('key', 'whatsapp_number')->delete();
+
         $this->get(route('static.contact'))
             ->assertOk()
             ->assertSee('mailto:nabilafebriyaniadhaamanda@gmail.com', false)
             ->assertSee('Jalan Cipto Mangunkusumo, Simpang Tiga, Loa Janan Ilir, Kota Samarinda, Kalimantan Timur')
             ->assertSee('Hubungi via WhatsApp')
             ->assertSee('https://wa.me/6281545075771', false);
+
+        BusinessSetting::set('whatsapp_number', '6281234567890', 'contact');
+
+        $this->get(route('static.contact'))
+            ->assertOk()
+            ->assertSee('https://wa.me/6281234567890?', false)
+            ->assertSee('Mulai Chat di Website');
+
+        $this->get(route('custom.create'))
+            ->assertOk()
+            ->assertSee('Lanjutkan ke Chat Pemesanan')
+            ->assertSee(route('chat.start'), false)
+            ->assertDontSee('Buka WhatsApp untuk konsultasi');
     }
 
     public function test_local_empty_catalog_renders_curated_products_and_visual_gallery_with_filters(): void
@@ -429,14 +456,14 @@ class FoundationRepairTest extends TestCase
         $this->post('/admin/logout')->assertRedirect('/admin/login');
     }
 
-    public function test_forbidden_transaction_routes_are_not_registered(): void
+    public function test_legacy_whatsapp_transaction_routes_are_not_registered(): void
     {
         $forbiddenPaths = [
             '/pesan/test-bouquet',
-            '/pesanan/BLM-TEST',
             '/pembayaran/BLM-TEST',
             '/lacak-pesanan',
             '/lacak-pesanan/BLM-TEST',
+            '/whatsapp-order/BLM-TEST',
         ];
 
         foreach ($forbiddenPaths as $path) {
@@ -444,11 +471,18 @@ class FoundationRepairTest extends TestCase
         }
     }
 
-    public function test_custom_consultation_is_informational_and_does_not_store_a_request(): void
+    public function test_custom_consultation_leads_to_authenticated_chat_and_orders_table_exists(): void
     {
-        $this->get('/custom-bouquet')->assertOk();
-        $this->assertFalse(Schema::hasTable('customers'));
-        $this->assertFalse(Schema::hasTable('orders'));
+        $this->get('/custom-bouquet')
+            ->assertOk()
+            ->assertSee('Lanjutkan ke Chat Pemesanan')
+            ->assertSee(route('chat.start'), false);
+
+        $this->assertTrue(Schema::hasTable('orders'));
+        $this->assertTrue(Schema::hasTable('order_items'));
+        $this->assertTrue(Schema::hasTable('order_status_histories'));
+        $this->assertTrue(Schema::hasTable('conversations'));
+        $this->assertTrue(Schema::hasTable('conversation_messages'));
     }
 
     public function test_required_personalization_must_be_selected(): void
@@ -867,7 +901,7 @@ class FoundationRepairTest extends TestCase
             ]);
     }
 
-    public function test_whatsapp_link_is_absent_when_business_number_is_missing(): void
+    public function test_catalog_ordering_uses_website_chat_instead_of_whatsapp_number(): void
     {
         config(['services.bloome.whatsapp_number' => null]);
         BusinessSetting::query()->where('key', 'whatsapp_number')->delete();
@@ -890,7 +924,10 @@ class FoundationRepairTest extends TestCase
 
         $this->get('/katalog/no-whatsapp-bouquet')
             ->assertOk()
-            ->assertSee('Nomor WhatsApp');
+            ->assertSee('Pesan lewat Chat')
+            ->assertSee('chat/mulai?product=no-whatsapp-bouquet', false)
+            ->assertDontSee('Pesan via WhatsApp')
+            ->assertDontSee('Nomor WhatsApp');
     }
 
     public function test_whatsapp_order_message_includes_selected_choices_and_product_url(): void

@@ -2,13 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\WhatsAppLinkGeneratorService;
-
 class CustomBouquetController extends Controller
 {
-    public function create(WhatsAppLinkGeneratorService $whatsapp)
+    public function create()
     {
-        $whatsappUrl = $whatsapp->generateCustomConsultationLink();
-        return view('customer.custom.create', compact('whatsappUrl'));
+        return view('customer.custom.create');
     }
 }

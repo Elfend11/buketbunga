@@ -7,16 +7,25 @@ use App\Models\Product;
 
 class WhatsAppLinkGeneratorService
 {
-    private function getDestinationPhone(): ?string
+    public function getConfiguredNumber(): ?string
     {
         $phone = BusinessSetting::get('whatsapp_number');
-        if (!$phone) {
+        if (!is_string($phone) || trim($phone) === '') {
             $phone = config('services.bloome.whatsapp_number');
         }
         if (!is_string($phone) || trim($phone) === '') {
             return null;
         }
-        $phone = preg_replace('/[^0-9]/', '', trim($phone));
+        return trim($phone);
+    }
+
+    private function getDestinationPhone(): ?string
+    {
+        $phone = $this->getConfiguredNumber();
+        if ($phone === null) {
+            return null;
+        }
+        $phone = preg_replace('/[^0-9]/', '', $phone);
         if (!preg_match('/^[0-9]{8,15}$/', $phone)) {
             return null;
         }

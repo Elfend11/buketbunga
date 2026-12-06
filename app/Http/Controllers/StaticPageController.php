@@ -10,13 +10,14 @@ class StaticPageController extends Controller
     /**
      * Halaman Profil & Kisah Florist BLOOMÉ
      * Task ID: ARC-006 / UX-023
+     * Catatan: Informasi dan tautan WhatsApp owner pada halaman ini dipertahankan sesuai keputusan pemilik.
      */
-    public function about()
+    public function about(WhatsAppLinkGeneratorService $whatsapp)
     {
         $contact = [
             'email' => config('services.bloome.contact_email'),
-            'whatsapp_number' => '081545075771',
-            'whatsapp_url' => 'https://wa.me/628154075771',
+            'whatsapp_number' => $whatsapp->getConfiguredNumber(),
+            'whatsapp_url' => $whatsapp->generateCustomConsultationLink(),
             'address' => 'Jl. Cipto Mangunkusumo, Simpang Tiga, Kec. Loa Janan Ilir, Kota Samarinda, Kalimantan Timur 75132',
         ];
 
@@ -24,7 +25,7 @@ class StaticPageController extends Controller
     }
 
     /**
-     * Halaman Kontak, Peta Lokasi, Jam Operasional Toko Bunga
+     * Halaman Kontak, Lokasi, dan Arah Chat Pemesanan BLOOMÉ
      * Task ID: ARC-006 / UX-024
      */
     public function contact(WhatsAppLinkGeneratorService $whatsapp)
@@ -33,10 +34,11 @@ class StaticPageController extends Controller
             'address' => BusinessSetting::get('shop_address') ?: config('services.bloome.shop_address'),
             'hours' => BusinessSetting::get('operational_hours'),
             'email' => config('services.bloome.contact_email'),
+            'whatsapp_number' => $whatsapp->getConfiguredNumber(),
             'whatsapp_url' => $whatsapp->generateCustomConsultationLink(),
+            'chat_url' => route('chat.start'),
         ];
 
         return view('customer.static.contact', compact('contact'));
     }
 }
-
