@@ -1,6 +1,8 @@
 # MASTER SOFTWARE TESTING PLAN & QUALITY ASSURANCE STRATEGY (v1.1)
 # BLOOMÉ — Flowers & Stories
 
+> **Scope amendment (v1.2):** Add chat authorization/polling, order draft and snapshot integrity, owner offer, customer approval/revision, status progression, catalog consistency, and responsive owner workspace to this original plan. Add-on selectors/management are excluded from current UI, with legacy data retained. Current evidence and unverified acceptance/deployment boundaries are recorded in the [v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md).
+
 ## 1. Document Information
 
 - **Nama Dokumen:** Master Software Testing Plan & Quality Assurance Strategy
@@ -13,6 +15,8 @@
 - **Versi Dokumen:** 1.1 (Refined Testing Baseline — Interactive Catalog & WhatsApp Ordering)
 - **Tanggal Efektif:** 20 November 2026
 - **Status Dokumen:** Approved Baseline
+
+> **Current test authority:** The v1.1 matrix below includes historical Add-on and WhatsApp-only scenarios that are not current UI acceptance criteria. The current suite verifies server-calculated product/personalization pricing, rejects new Add-on submissions, preserves legacy snapshot rendering, and exercises the chat/order offer–approval–revision workflow. Browser QA against live local records is reported separately from isolated automated tests; neither is sponsor UAT or production acceptance.
 
 ---
 

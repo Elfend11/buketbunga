@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Facades\Storage;
 
 class Product extends Model
 {
@@ -16,6 +17,7 @@ class Product extends Model
         'name',
         'slug',
         'price',
+        'price_confirmed',
         'description',
         'image_path',
         'is_available',
@@ -23,6 +25,7 @@ class Product extends Model
 
     protected $casts = [
         'price' => 'decimal:2',
+        'price_confirmed' => 'boolean',
         'is_available' => 'boolean',
     ];
 
@@ -64,6 +67,25 @@ class Product extends Model
     public function scopeVisibleInCatalog($query)
     {
         return $query->available()
+            ->where('price_confirmed', true)
             ->whereHas('category', fn ($query) => $query->active());
+    }
+
+    public function getImageUrlAttribute(): ?string
+    {
+        return self::imageUrlForPath($this->image_path);
+    }
+
+    public static function imageUrlForPath(?string $path): ?string
+    {
+        if (!is_string($path) || trim($path) === '') {
+            return null;
+        }
+
+        if (str_starts_with($path, 'demo/') || str_starts_with($path, 'bloome/')) {
+            return asset('images/' . $path);
+        }
+
+        return Storage::disk('public')->url($path);
     }
 }

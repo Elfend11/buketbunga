@@ -4,10 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\CatalogPhotoService;
 use App\Services\PriceEstimatorService;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 class CatalogController extends Controller
 {
@@ -15,14 +15,13 @@ class CatalogController extends Controller
      * Menampilkan Seluruh Etalase Katalog Produk dengan Filter Kategori & Pengurutan
      * Task ID: ARC-006 / UX-015
      */
-    public function index(Request $request)
+    public function index(Request $request, CatalogPhotoService $catalogPhotoService)
     {
         $categories = Category::active()->orderBy('name')->get();
 
         $query = Product::query()
             ->whereHas('category', fn ($query) => $query->active())
-            ->with('category');
-        $hasCatalogProducts = (clone $query)->exists();
+            ->with(['category', 'images']);
         $search = $request->query('q');
         $search = is_string($search) ? trim($search) : '';
 
@@ -44,85 +43,16 @@ class CatalogController extends Controller
         // Pengurutan harga / terbaru
         $sort = $request->get('sort', 'terbaru');
         match ($sort) {
-            'termurah' => $query->orderBy('price', 'asc'),
-            'termahal' => $query->orderBy('price', 'desc'),
+            'termurah' => $query->where('price_confirmed', true)->orderBy('price', 'asc'),
+            'termahal' => $query->where('price_confirmed', true)->orderBy('price', 'desc'),
             default => $query->latest(),
         };
 
         $products = $query->paginate(9)->withQueryString();
-        $isDemoCatalog = false;
+        $catalogPhotos = $catalogPhotoService->slides(15);
+        $photoSlides = $catalogPhotos->take(5)->values();
 
-        if (
-            !$hasCatalogProducts
-            && config('catalog.demo_enabled')
-            && in_array(config('app.env'), ['local', 'development'], true)
-        ) {
-            $demoCategory = $categories->firstWhere('slug', config('catalog.demo_category.slug'));
-
-            if (!$demoCategory) {
-                $demoCategory = new Category([
-                    'name' => config('catalog.demo_category.name'),
-                    'slug' => config('catalog.demo_category.slug'),
-                    'is_active' => true,
-                ]);
-                $categories = $categories->push($demoCategory)->sortBy('name')->values();
-            }
-
-            $demoProducts = $this->demoProducts($demoCategory);
-            $demoCategory->setAttribute('available_products_count', $demoProducts->count());
-
-            if ($request->filled('kategori')) {
-                $demoProducts = $demoProducts
-                    ->filter(fn (Product $product) => $product->category->slug === $request->input('kategori'))
-                    ->values();
-            }
-
-            if ($search !== '') {
-                $needle = mb_strtolower($search);
-                $demoProducts = $demoProducts
-                    ->filter(function (Product $product) use ($needle) {
-                        return str_contains(mb_strtolower($product->name), $needle)
-                            || str_contains(mb_strtolower((string) $product->description), $needle)
-                            || str_contains(mb_strtolower($product->category->name), $needle);
-                    })
-                    ->values();
-            }
-
-            $demoProducts = match ($sort) {
-                'termurah' => $demoProducts->sortBy('price')->values(),
-                'termahal' => $demoProducts->sortByDesc('price')->values(),
-                default => $demoProducts->values(),
-            };
-
-            $perPage = 9;
-            $currentPage = LengthAwarePaginator::resolveCurrentPage();
-            $products = (new LengthAwarePaginator(
-                $demoProducts->forPage($currentPage, $perPage)->values(),
-                $demoProducts->count(),
-                $perPage,
-                $currentPage,
-                ['path' => $request->url()]
-            ))->withQueryString();
-            $isDemoCatalog = true;
-        }
-
-        $visualGallery = config('catalog.visual_gallery');
-
-        return view('customer.catalog.index', compact('products', 'categories', 'isDemoCatalog', 'visualGallery'));
-    }
-
-    private function demoProducts(Category $category): Collection
-    {
-        return collect(config('catalog.demo_products'))
-            ->filter(fn (array $attributes) => str_starts_with($attributes['image_path'], 'bloome/')
-                && $attributes['image_path'] !== 'bloome/buket-hadiah-kecantikan.jpeg')
-            ->map(function (array $attributes) use ($category) {
-                $attributes['category_id'] = $category->getKey();
-                $product = new Product($attributes);
-                $product->setRelation('category', $category);
-
-                return $product;
-            });
+        return view('customer.catalog.index', compact('products', 'categories', 'catalogPhotos', 'photoSlides'));
     }
 
     /**
@@ -135,9 +65,6 @@ class CatalogController extends Controller
             'category',
             'images',
             'personalizationOptions.values' => function ($query) {
-                $query->where('is_available', true);
-            },
-            'addOns' => function ($query) {
                 $query->where('is_available', true);
             },
         ])->whereHas('category', fn ($query) => $query->active())
@@ -154,7 +81,7 @@ class CatalogController extends Controller
         $hasRequiredOptions = $product->personalizationOptions
             ->contains(fn ($option) => (bool) $option->is_required);
 
-        $chatOrderUrl = !$product->is_available || $hasRequiredOptions
+        $chatOrderUrl = !$product->is_available || !$product->price_confirmed || $hasRequiredOptions
             ? null
             : route('chat.start', ['product' => $product->slug, 'quantity' => 1]);
 
@@ -175,8 +102,7 @@ class CatalogController extends Controller
 
         $validated = $request->validate([
             'option_value_ids' => ['nullable', 'array'],
-            'add_on_ids' => ['nullable', 'array'],
-            'add_on_ids.*' => ['integer'],
+            'add_on_ids' => ['prohibited'],
             'quantity' => ['nullable', 'integer', 'min:1', 'max:50'],
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
@@ -209,22 +135,32 @@ class CatalogController extends Controller
         $estimation = $estimator->estimate(
             $product,
             $selectedOptionValueIds,
-            $validated['add_on_ids'] ?? []
+            []
         );
 
         $unitTotal = (float) $estimation['estimated_total'];
+        unset($estimation['add_on_total'], $estimation['add_ons']);
         $estimation['quantity'] = $quantity;
         $estimation['unit_estimated_total'] = $unitTotal;
         $estimation['estimated_total'] = $unitTotal * $quantity;
-        $estimation['chat_order_url'] = route('chat.start', array_filter([
+        $intentId = (string) Str::uuid();
+        $intents = $request->session()->get('catalog_order_intents', []);
+        $intents[$intentId] = [
             'product' => $product->slug,
             'option_value_ids' => collect($estimation['option_values'])->pluck('id')->all(),
-            'add_on_ids' => collect($estimation['add_ons'])->pluck('id')->all(),
             'quantity' => $quantity,
             'note' => isset($validated['note']) && trim((string) $validated['note']) !== ''
                 ? trim((string) $validated['note'])
                 : null,
-        ], fn ($value) => $value !== null && $value !== []));
+        ];
+        $request->session()->put(
+            'catalog_order_intents',
+            array_slice($intents, -5, null, true)
+        );
+        $estimation['chat_order_url'] = route('chat.start', [
+            'product' => $product->slug,
+            'intent' => $intentId,
+        ]);
 
         return response()->json($estimation);
     }

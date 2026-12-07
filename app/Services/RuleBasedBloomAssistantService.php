@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Contracts\ChatAssistantInterface;
-use App\Models\AddOn;
 use App\Models\BusinessSetting;
 use App\Models\Category;
 use App\Models\Conversation;
@@ -127,7 +126,7 @@ class RuleBasedBloomAssistantService implements ChatAssistantInterface
             $this->messaging->createMessage($conversation, [
                 'sender_type' => ConversationMessage::SENDER_ASSISTANT,
                 'message_type' => ConversationMessage::TYPE_MENU,
-                'body' => 'Saat ini daftar produk aktif di database sedang diperbarui oleh pemilik BLOOMÉ. Kamu bisa memilih "Pesan custom bouquet" (2) atau "Chat langsung dengan owner" (4) untuk menanyakan buket yang tersedia.',
+                'body' => 'Belum ada produk katalog aktif yang dapat dipilih saat ini. Kamu bisa mengisi form custom bouquet atau chat langsung dengan owner untuk menanyakan ketersediaan.',
                 'metadata' => [
                     'assistant_name' => 'Asisten BLOOMÉ',
                     'choices' => [
@@ -142,7 +141,7 @@ class RuleBasedBloomAssistantService implements ChatAssistantInterface
         $this->messaging->createMessage($conversation, [
             'sender_type' => ConversationMessage::SENDER_ASSISTANT,
             'message_type' => ConversationMessage::TYPE_TEXT,
-            'body' => 'Berikut rangkaian buket yang tersedia di katalog BLOOMÉ. Tekan "Pilih Buket" untuk langsung memasukkan ke draft pesanan atau "Lihat Detail" untuk memilih variasi & add-on:',
+            'body' => 'Berikut rangkaian buket yang tersedia di katalog BLOOMÉ. Tekan "Pilih Buket" untuk langsung memasukkan ke draft pesanan atau "Lihat Detail" untuk memilih personalisasi:',
         ]);
 
         foreach ($products as $product) {
@@ -161,7 +160,7 @@ class RuleBasedBloomAssistantService implements ChatAssistantInterface
             'metadata' => [
                 'assistant_name' => 'Asisten BLOOMÉ',
                 'open_custom_panel' => true,
-                'custom_page_url' => route('custom.create'),
+                'custom_page_url' => route('custom.create', [], false),
                 'choices' => [
                     ['key' => 'open_custom', 'action' => 'open_custom_modal', 'label' => 'Isi Form Custom Bouquet'],
                     self::MENU_ITEMS[3],
@@ -177,8 +176,7 @@ class RuleBasedBloomAssistantService implements ChatAssistantInterface
         $categories = Category::active()->orderBy('name')->pluck('name')->all();
         $priceMin = Product::visibleInCatalog()->min('price');
         $priceMax = Product::visibleInCatalog()->max('price');
-        $options = PersonalizationOption::orderBy('name')->pluck('name')->all();
-        $addOns = AddOn::where('is_available', true)->orderBy('name')->pluck('name')->all();
+        $options = $this->catalogPersonalizationOptions();
         $address = BusinessSetting::get('shop_address') ?: config('services.bloome.shop_address');
         $hours = BusinessSetting::get('operational_hours');
 
@@ -191,13 +189,12 @@ class RuleBasedBloomAssistantService implements ChatAssistantInterface
             $lines[] = '• Kisaran harga produk katalog: Rp ' . number_format((float) $priceMin, 0, ',', '.')
                 . ' – Rp ' . number_format((float) $priceMax, 0, ',', '.');
         } else {
-            $lines[] = '• Daftar harga produk katalog sedang diperbarui oleh owner (tersedia pemesanan custom sesuai budgetmu).';
+            $lines[] = '• Belum ada rentang harga katalog aktif yang dapat ditampilkan. Owner dapat menyiapkan quotation berdasarkan kebutuhan dan ketersediaan.';
         }
         if ($options !== []) {
-            $lines[] = '• Opsi personalisasi: ' . implode(', ', $options);
-        }
-        if ($addOns !== []) {
-            $lines[] = '• Add-on tersedia: ' . implode(', ', $addOns);
+            $lines[] = '• Variasi katalog: ' . $options
+                ->map(fn (PersonalizationOption $option) => $this->describeCatalogOption($option))
+                ->implode('; ');
         }
         if ($address) {
             $lines[] = '• Lokasi toko: ' . $address;
@@ -208,7 +205,7 @@ class RuleBasedBloomAssistantService implements ChatAssistantInterface
 
         $lines[] = '';
         $lines[] = 'Proses pemesanan: pilih buket atau isi custom bouquet → konfirmasi draft pesanan di chat → owner mengonfirmasi ketersediaan & detail pengiriman/pembayaran langsung di chat ini.';
-        $lines[] = 'Ketik pertanyaanmu (misal tentang harga, variasi, add-on, atau alamat) atau tekan tombol di bawah untuk langsung chat dengan owner.';
+        $lines[] = 'Ketik pertanyaanmu (misal tentang harga, variasi, atau alamat) atau tekan tombol di bawah untuk langsung chat dengan owner.';
 
         $this->messaging->createMessage($conversation, [
             'sender_type' => ConversationMessage::SENDER_ASSISTANT,
@@ -259,23 +256,19 @@ class RuleBasedBloomAssistantService implements ChatAssistantInterface
             $body = $priceMin !== null && $priceMax !== null
                 ? 'Harga produk di katalog BLOOMÉ saat ini berkisar antara Rp ' . number_format((float) $priceMin, 0, ',', '.')
                     . ' hingga Rp ' . number_format((float) $priceMax, 0, ',', '.')
-                    . '. Kamu juga bisa memilih personalisasi dan add-on atau memesan custom bouquet sesuai budgetmu.'
+                    . '. Kamu juga bisa memilih personalisasi atau memesan custom bouquet sesuai budgetmu.'
                 : 'Saat ini belum ada rentang harga katalog aktif yang diterbitkan di database. Kamu bisa berkonsultasi langsung dengan owner atau mengisi perkiraan budget pada form Custom Bouquet.';
-        } elseif (Str::contains($normalized, ['variasi', 'wrapping', 'pita', 'warna', 'addon', 'add-on', 'kartu'])) {
-            $options = PersonalizationOption::orderBy('name')->pluck('name')->all();
-            $addOns = AddOn::where('is_available', true)->get()->map(
-                fn ($a) => $a->name . ' (+Rp ' . number_format((float) $a->price, 0, ',', '.') . ')'
-            )->all();
+        } elseif (Str::contains($normalized, ['variasi', 'wrapping', 'pita', 'warna', 'kartu'])) {
+            $options = $this->catalogPersonalizationOptions();
             $parts = [];
             if ($options !== []) {
-                $parts[] = 'Opsi personalisasi yang tersedia: ' . implode(', ', $options) . '.';
-            }
-            if ($addOns !== []) {
-                $parts[] = 'Add-on yang tersedia: ' . implode(', ', $addOns) . '.';
+                $parts[] = 'Variasi katalog yang tersedia: ' . $options
+                    ->map(fn (PersonalizationOption $option) => $this->describeCatalogOption($option))
+                    ->implode('; ') . '.';
             }
             $body = $parts !== []
                 ? implode("\n", $parts)
-                : 'Variasi personalisasi dan add-on dapat disesuaikan langsung bersama owner melalui chat ini.';
+                : 'Variasi personalisasi dapat dikonfirmasi langsung bersama owner melalui chat ini.';
         } elseif (Str::contains($normalized, ['alamat', 'lokasi', 'jam', 'buka', 'samarinda'])) {
             $address = BusinessSetting::get('shop_address') ?: config('services.bloome.shop_address');
             $hours = BusinessSetting::get('operational_hours');
@@ -326,7 +319,32 @@ class RuleBasedBloomAssistantService implements ChatAssistantInterface
     {
         return Str::contains($normalized, [
             'harga', 'biaya', 'budget', 'variasi', 'wrapping', 'pita', 'warna',
-            'addon', 'add-on', 'kartu', 'alamat', 'lokasi', 'jam', 'buka', 'cara pesan', 'stok',
+            'kartu', 'alamat', 'lokasi', 'jam', 'buka', 'cara pesan', 'stok',
         ]);
+    }
+
+    private function catalogPersonalizationOptions()
+    {
+        return PersonalizationOption::query()
+            ->whereHas('products', fn ($query) => $query->visibleInCatalog())
+            ->whereHas('values', fn ($query) => $query->where('is_available', true))
+            ->with(['values' => fn ($query) => $query->where('is_available', true)->orderBy('value_name')])
+            ->orderBy('name')
+            ->get();
+    }
+
+    private function describeCatalogOption(PersonalizationOption $option): string
+    {
+        $values = $option->values
+            ->map(function ($value) {
+                $price = (float) $value->additional_price;
+
+                return $value->value_name . ($price > 0
+                    ? ' (+Rp ' . number_format($price, 0, ',', '.') . ')'
+                    : '');
+            })
+            ->implode(', ');
+
+        return $option->name . ': ' . $values;
     }
 }

@@ -17,6 +17,7 @@ class StoreProductRequest extends FormRequest
             'category_id' => ['required', 'exists:categories,id'],
             'name' => ['required', 'string', 'max:150'],
             'price' => ['required', 'numeric', 'min:1000'],
+            'price_confirmed' => ['nullable', 'boolean'],
             'description' => ['required', 'string', 'max:2000'],
             'image' => ['required', 'file', 'mimes:jpeg,jpg,png,webp', 'max:3072'], // Max 3MB
             'is_available' => ['nullable', 'boolean'],

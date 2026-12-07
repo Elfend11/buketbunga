@@ -52,9 +52,10 @@ class AdminChatController extends Controller
 
         $conversations = $query->paginate(15)->withQueryString();
         $totalUnread = (int) Conversation::sum('owner_unread_count');
+        $pendingOrderReviews = Order::where('status', Order::STATUS_PENDING_OWNER)->count();
         $statuses = Conversation::STATUS_LABELS;
 
-        return view('admin.chat.index', compact('conversations', 'totalUnread', 'statuses', 'statusFilter', 'search'));
+        return view('admin.chat.index', compact('conversations', 'totalUnread', 'pendingOrderReviews', 'statuses', 'statusFilter', 'search'));
     }
 
     public function show(Conversation $conversation)
@@ -63,12 +64,14 @@ class AdminChatController extends Controller
 
         $conversation->load(['user', 'admin']);
         $messages = $conversation->messages()->get();
-        $orders = $conversation->orders()->with(['items', 'statusHistories'])->get();
+        $orders = $conversation->orders()->with(['items.product.category', 'statusHistories', 'user'])->get();
         $catalogProducts = Product::visibleInCatalog()->with('category')->orderBy('name')->get();
         $storeAddress = BusinessSetting::get('shop_address') ?: config('services.bloome.shop_address');
         $orderStatuses = Order::ownerManageableStatuses();
 
         $serializedMessages = $this->serializeMessages($conversation, $messages, 'owner');
+        $messageMetadataById = collect($serializedMessages)
+            ->mapWithKeys(fn (array $message) => [$message['id'] => $message['metadata']]);
 
         return view('admin.chat.show', compact(
             'conversation',
@@ -77,7 +80,8 @@ class AdminChatController extends Controller
             'orders',
             'catalogProducts',
             'storeAddress',
-            'orderStatuses'
+            'orderStatuses',
+            'messageMetadataById'
         ));
     }
 
@@ -91,9 +95,16 @@ class AdminChatController extends Controller
             $conversation->messages()->where('id', '>', $afterId)->get(),
             'owner'
         );
+        $productCards = $this->messaging->serializeMessages(
+            $conversation->messages()
+                ->where('message_type', ConversationMessage::TYPE_PRODUCT_CARD)
+                ->get(),
+            'owner'
+        );
 
         return response()->json([
             'messages' => $newMessages,
+            'product_cards' => $productCards,
             'conversation' => [
                 'id' => $conversation->id,
                 'status' => $conversation->status,
@@ -292,14 +303,17 @@ class AdminChatController extends Controller
     private function serializeMessages(Conversation $conversation, $messages, string $role): array
     {
         $conversation->loadMissing('user');
+        $messages = collect($messages)->values();
+        $payloads = $this->messaging->serializeMessages($messages, $role);
 
         return $messages
-            ->map(function (ConversationMessage $message) use ($conversation, $role) {
-                $payload = $this->messaging->serializeMessage($message, $role);
+            ->map(function (ConversationMessage $message, int $index) use ($conversation, $payloads, $role) {
+                $payload = $payloads[$index];
                 $payload['html'] = view('partials.chat-message', [
                     'message' => $message,
                     'role' => $role,
                     'conversation' => $conversation,
+                    'messageMetadata' => $payload['metadata'],
                 ])->render();
 
                 return $payload;

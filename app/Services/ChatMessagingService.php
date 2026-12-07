@@ -10,6 +10,7 @@ use App\Rules\SafeGoogleMapsUrl;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Support\Collection;
 
 class ChatMessagingService
 {
@@ -96,9 +97,20 @@ class ChatMessagingService
         ]);
     }
 
-    public function sendOrderSummary(Conversation $conversation, Order $order, string $senderType = ConversationMessage::SENDER_SYSTEM, ?int $senderId = null, ?string $caption = null): ConversationMessage
+    public function sendOrderSummary(
+        Conversation $conversation,
+        Order $order,
+        string $senderType = ConversationMessage::SENDER_SYSTEM,
+        ?int $senderId = null,
+        ?string $caption = null,
+        ?ConversationMessage $referenceImageMessage = null
+    ): ConversationMessage
     {
         $order->loadMissing('items');
+        $customDetails = is_array($order->custom_details) ? $order->custom_details : [];
+        if ($referenceImageMessage) {
+            $customDetails['reference_image_message_id'] = $referenceImageMessage->id;
+        }
 
         return $this->createMessage($conversation, [
             'sender_type' => $senderType,
@@ -112,13 +124,20 @@ class ChatMessagingService
                 'order_type' => $order->order_type,
                 'status' => $order->status,
                 'status_label' => $order->statusLabel(),
+                'price_status' => $order->priceStatusLabel(),
                 'total_amount' => (float) $order->total_amount,
-                'custom_details' => $order->custom_details,
+                'quote_snapshot' => $order->quote_snapshot,
+                'quote_action_token' => $order->quoteActionToken(),
+                'quote_sent_at' => $order->quote_sent_at?->toIso8601String(),
+                'quote_accepted_at' => $order->quote_accepted_at?->toIso8601String(),
+                'owner_confirmed_at' => $order->owner_confirmed_at?->toIso8601String(),
+                'custom_details' => $customDetails,
                 'greeting_card_message' => $order->greeting_card_message,
                 'customer_note' => $order->customer_note,
                 'items' => $order->items->map(fn ($item) => [
                     'product_id' => $item->product_id,
                     'product_name' => $item->product_name,
+                    'product_image_path' => $item->product_image_path,
                     'quantity' => $item->quantity,
                     'unit_price' => (float) $item->unit_price,
                     'subtotal' => (float) $item->subtotal,
@@ -154,13 +173,80 @@ class ChatMessagingService
         }
     }
 
-    public function serializeMessage(ConversationMessage $message, string $viewerRole = 'customer'): array
+    public function serializeMessages(iterable $messages, string $viewerRole = 'customer'): array
     {
+        $messages = collect($messages)->values();
+        $productIds = $messages
+            ->filter(fn (ConversationMessage $message) => $message->message_type === ConversationMessage::TYPE_PRODUCT_CARD)
+            ->map(fn (ConversationMessage $message) => $message->product_id ?? data_get($message->metadata, 'product_id'))
+            ->filter()
+            ->unique()
+            ->values();
+        $products = Product::visibleInCatalog()
+            ->with('category')
+            ->whereIn('id', $productIds)
+            ->get()
+            ->keyBy('id');
+
+        return $messages
+            ->map(fn (ConversationMessage $message) => $this->serializeMessage($message, $viewerRole, $products))
+            ->all();
+    }
+
+    public function serializeMessage(
+        ConversationMessage $message,
+        string $viewerRole = 'customer',
+        ?Collection $currentProducts = null
+    ): array
+    {
+        $metadata = is_array($message->metadata) ? $message->metadata : [];
         $attachmentUrl = null;
         if ($message->attachment_path) {
             $attachmentUrl = $viewerRole === 'owner'
                 ? route('admin.chat.attachment', [$message->conversation_id, $message->id])
                 : route('chat.attachment', [$message->conversation_id, $message->id]);
+        }
+
+        if ($message->message_type === ConversationMessage::TYPE_PRODUCT_CARD) {
+            $productId = $message->product_id ?? data_get($metadata, 'product_id');
+            $product = $currentProducts === null
+                ? Product::visibleInCatalog()->with('category')->find($productId)
+                : $currentProducts->get($productId);
+
+            if ($product) {
+                $metadata = array_merge($metadata, [
+                    'product_id' => $product->id,
+                    'name' => $product->name,
+                    'slug' => $product->slug,
+                    'price' => (float) $product->price,
+                    'description' => Str::limit((string) $product->description, 140),
+                    'category' => $product->category?->name ?? 'Buket',
+                    'is_available' => true,
+                    'availability_label' => 'Tersedia di katalog',
+                    'image_url' => $this->resolvePublicProductImageUrl($product->image_path),
+                    'detail_url' => route('catalog.show', $product->slug),
+                ]);
+            } else {
+                $metadata = array_merge($metadata, [
+                    'is_available' => false,
+                    'availability_label' => 'Tidak tersedia di katalog saat ini',
+                    'name' => 'Produk katalog tidak tersedia',
+                    'description' => null,
+                    'price' => null,
+                    'image_url' => null,
+                    'detail_url' => null,
+                    'product_id' => null,
+                ]);
+            }
+        }
+
+        if ($message->message_type === ConversationMessage::TYPE_ORDER_SUMMARY) {
+            $referenceImageId = data_get($metadata, 'custom_details.reference_image_message_id');
+            if (is_numeric($referenceImageId)) {
+                $metadata['custom_details']['reference_image_url'] = $viewerRole === 'owner'
+                    ? route('admin.chat.attachment', [$message->conversation_id, (int) $referenceImageId])
+                    : route('chat.attachment', [$message->conversation_id, (int) $referenceImageId]);
+            }
         }
 
         return [
@@ -174,10 +260,11 @@ class ChatMessagingService
             },
             'message_type' => $message->message_type,
             'body' => $message->body,
-            'metadata' => $message->metadata ?? [],
+            'metadata' => $metadata,
             'attachment_url' => $attachmentUrl,
             'product_id' => $message->product_id,
             'order_id' => $message->order_id,
+            'created_at' => $message->created_at?->toIso8601String(),
             'read_at' => $message->read_at?->toIso8601String(),
             'time_label' => $message->created_at?->format('H:i') ?? '',
             'date_label' => $message->created_at?->format('d M Y') ?? '',

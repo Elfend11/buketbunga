@@ -9,6 +9,7 @@ use App\Models\PersonalizationOption;
 use App\Models\PersonalizationValue;
 use App\Models\AddOn;
 use App\Models\BusinessSetting;
+use App\Models\ProductImage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
@@ -22,85 +23,123 @@ class FoundationRepairTest extends TestCase
         $this->get('/')->assertOk();
     }
 
-    public function test_homepage_shows_four_featured_bouquets_when_catalog_is_empty(): void
+    public function test_homepage_does_not_render_unsaved_catalog_products(): void
     {
-        config([
-            'app.env' => 'local',
-            'catalog.demo_enabled' => true,
-        ]);
-
         $response = $this->get('/')
             ->assertOk()
-            ->assertSee('Buket unggulan')
-            ->assertSee('Buket Pita Kotak Pink')
-            ->assertSee('Buket Lily Burgundy')
-            ->assertSee('Buket Lily Pink')
-            ->assertSee('Buket Bunga Stand')
-            ->assertSee('Rp 190.000')
+            ->assertDontSee('Buket unggulan')
+            ->assertDontSee('Buket Pita Kotak Pink')
+            ->assertDontSee('Buket Lily Burgundy')
+            ->assertDontSee('Rp 190.000')
             ->assertDontSee('Temukan koleksi')
             ->assertDontSee('Dibuat personal')
             ->assertDontSee('DEMO')
             ->assertDontSee('Harga demonstrasi')
             ->assertDontSee('Buket Baby Breath Pink');
 
-        $this->assertSame(
-            4,
-            substr_count($response->getContent(), 'class="product-card"')
-        );
+        $this->assertSame(0, substr_count($response->getContent(), 'class="product-card"'));
     }
 
-    public function test_home_and_catalog_use_local_floral_photography_without_demo_copy(): void
+    public function test_customer_pages_do_not_render_catalog_photos_without_saved_products(): void
     {
-        config([
-            'app.env' => 'local',
-            'catalog.demo_enabled' => true,
-        ]);
-
         $this->get('/')
             ->assertOk()
-            ->assertSee('images/demo/flowers/buket-pastel.webp', false)
-            ->assertSee('images/demo/flowers/mawar-merah.webp', false)
+            ->assertDontSee('images/demo/flowers/', false)
             ->assertDontSee('Foto demonstrasi')
             ->assertDontSee('DEMO · contoh');
 
         $this->get('/katalog')
             ->assertOk()
-            ->assertSee('images/demo/flowers/buket-pastel.webp', false)
-            ->assertSee('images/bloome/buket-uang-mawar-pink.jpeg', false)
-            ->assertSee('images/demo/flowers/tulip-closeup.webp', false)
-            ->assertDontSee('images/bloome/buket-hadiah-kecantikan.jpeg', false)
+            ->assertDontSee('images/demo/flowers/', false)
+            ->assertDontSee('images/bloome/', false)
             ->assertDontSee('Foto demonstrasi')
             ->assertDontSee('DEMO · contoh');
+
+        $this->get(route('static.about'))
+            ->assertOk()
+            ->assertDontSee('images/demo/flowers/', false);
     }
 
-    public function test_top_photo_slides_use_documented_local_assets_without_public_credits(): void
+    public function test_customer_catalog_and_custom_forms_hide_add_on_selection_without_removing_saved_data(): void
     {
-        config([
-            'app.env' => 'local',
-            'catalog.demo_enabled' => true,
+        $category = Category::create([
+            'name' => 'Buket Bunga',
+            'slug' => 'buket-bunga-tanpa-addon',
+            'is_active' => true,
         ]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Buket Tanpa Pilihan Add-on',
+            'slug' => 'buket-tanpa-pilihan-addon',
+            'price' => 180000,
+            'price_confirmed' => true,
+            'is_available' => true,
+        ]);
+        $addOn = AddOn::create([
+            'name' => 'Add-on historis saja',
+            'price' => 15000,
+            'is_available' => true,
+        ]);
+        $product->addOns()->attach($addOn->id);
+
+        $this->get(route('catalog.show', $product->slug))
+            ->assertOk()
+            ->assertSee($product->name)
+            ->assertDontSee('Add-on historis saja')
+            ->assertDontSee('add_on_ids[]', false)
+            ->assertDontSee('addon-choice', false);
+
+        $this->get(route('custom.create'))
+            ->assertOk()
+            ->assertDontSee('Add-on historis saja')
+            ->assertDontSee('catalog_add_on_ids', false)
+            ->assertDontSee('custom-catalog-addons', false);
+
+        $this->assertDatabaseHas('add_ons', ['id' => $addOn->id]);
+        $this->assertDatabaseHas('product_add_ons', [
+            'product_id' => $product->id,
+            'add_on_id' => $addOn->id,
+        ]);
+    }
+
+    public function test_customer_photo_slides_use_saved_product_images(): void
+    {
+        $category = Category::create([
+            'name' => 'Buket Bunga',
+            'slug' => 'buket-bunga-foto-tersimpan',
+            'is_active' => true,
+        ]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Buket Foto Tersimpan',
+            'slug' => 'buket-foto-tersimpan',
+            'price' => 180000,
+            'price_confirmed' => true,
+            'description' => 'Produk untuk uji galeri katalog.',
+            'image_path' => 'bloome/buket-pita-kotak-pink.jpeg',
+            'is_available' => true,
+        ]);
+        ProductImage::create([
+            'product_id' => $product->id,
+            'image_path' => 'bloome/buket-lily-burgundy.jpeg',
+            'sort_order' => 1,
+            'is_primary' => false,
+        ]);
+
         $pages = [route('home'), route('catalog.index'), route('static.about')];
-        $slidePaths = [
-            'demo/flowers/buket-pastel.webp',
-            'demo/flowers/mawar-merah.webp',
-            'demo/flowers/tulip-bouquet.webp',
-            'demo/flowers/tulip-closeup.webp',
-            'demo/flowers/mixed-rose-bouquet.webp',
-        ];
 
         foreach ($pages as $page) {
             $content = $this->get($page)->assertOk()->getContent();
-            $this->assertSame(5, substr_count($content, 'class="photo-slide '));
-            $this->assertSame(5, substr_count($content, 'data-photo-to='));
+            $this->assertSame(2, substr_count($content, 'class="photo-slide '));
+            $this->assertSame(2, substr_count($content, 'data-photo-to='));
             $this->assertStringContainsString('data-interval="7000"', $content);
             $this->assertStringContainsString('data-photo-prev', $content);
             $this->assertStringContainsString('data-photo-next', $content);
             $this->assertStringNotContainsString('ASSET-CREDITS.md', $content);
             $this->assertStringNotContainsString('commons.wikimedia.org', $content);
-
-            foreach ($slidePaths as $path) {
-                $this->assertStringContainsString('images/' . $path, $content);
-            }
+            $this->assertStringContainsString('images/bloome/buket-pita-kotak-pink.jpeg', $content);
+            $this->assertStringContainsString('images/bloome/buket-lily-burgundy.jpeg', $content);
+            $this->assertStringNotContainsString('images/demo/flowers/', $content);
         }
     }
 
@@ -193,68 +232,47 @@ class FoundationRepairTest extends TestCase
 
         $this->get(route('custom.create'))
             ->assertOk()
-            ->assertSee('Lanjutkan ke Chat Pemesanan')
+            ->assertSee('Buat Ringkasan Pesanan')
+            ->assertSee('data-custom-review', false)
             ->assertSee(route('chat.start'), false)
             ->assertDontSee('Buka WhatsApp untuk konsultasi');
     }
 
-    public function test_local_empty_catalog_renders_curated_products_and_visual_gallery_with_filters(): void
+    public function test_empty_catalog_does_not_render_unpersisted_photos(): void
     {
-        config([
-            'app.env' => 'local',
-            'catalog.demo_enabled' => true,
-        ]);
-
-        $this->get('/katalog')
+        $catalogResponse = $this->get('/katalog')
             ->assertOk()
-            ->assertSee('6 rangkaian ditemukan')
-            ->assertSee('Buket Pita Kotak Pink')
-            ->assertSee('Buket Lily Burgundy')
-            ->assertSee('Buket Lily Pink')
-            ->assertSee('Buket Bunga Stand')
-            ->assertSee('Buket Baby Breath Pink')
-            ->assertSee('Buket Bunga Pita')
-            ->assertSee('images/bloome/buket-pita-kotak-pink.jpeg', false)
-            ->assertSee('images/bloome/buket-boneka-beruang-pink.jpeg', false)
-            ->assertSee('images/demo/flowers/buket-pastel.webp', false)
+            ->assertSee('0 rangkaian ditemukan')
+            ->assertDontSee('Buket Pita Kotak Pink')
+            ->assertDontSee('Buket Lily Burgundy')
+            ->assertDontSee('Buket Baby Breath Pink')
+            ->assertDontSee('images/bloome/', false)
+            ->assertDontSee('images/demo/flowers/', false)
             ->assertSee('Cari rangkaian')
-            ->assertSee('Harga terendah')
-            ->assertDontSee('Mawar Merona Elegance')
-            ->assertDontSee('Pastel Dream Bouquet')
-            ->assertDontSee('Buket Hadiah Kecantikan')
-            ->assertDontSee('images/bloome/buket-hadiah-kecantikan.jpeg', false)
-            ->assertDontSee('MODE DEMO LOKAL')
-            ->assertDontSee('DEMO · contoh')
-            ->assertDontSee('Harga demonstrasi')
-            ->assertDontSee('Contoh buket')
-            ->assertDontSee(route('catalog.show', 'mawar-merona-elegance'), false);
+            ->assertDontSee('Referensi demo');
 
-        $catalogResponse = $this->get('/katalog')->assertOk();
-        $this->assertSame(6, substr_count($catalogResponse->getContent(), 'class="product-card"'));
-        $this->assertSame(15, substr_count($catalogResponse->getContent(), 'class="visual-gallery-card"'));
+        $this->assertSame(0, substr_count($catalogResponse->getContent(), 'class="product-card"'));
+        $this->assertSame(0, substr_count($catalogResponse->getContent(), 'class="visual-gallery-card"'));
 
         $this->get('/katalog?sort=termurah')
             ->assertOk()
-            ->assertSeeInOrder(['Buket Baby Breath Pink', 'Buket Bunga Pita']);
+            ->assertSee('0 rangkaian ditemukan');
 
         $this->get('/katalog?sort=termahal')
             ->assertOk()
-            ->assertSeeInOrder(['Buket Bunga Stand', 'Buket Lily Burgundy']);
+            ->assertSee('0 rangkaian ditemukan');
 
         $this->get('/katalog?kategori=buket-bunga')
             ->assertOk()
-            ->assertSee('6 rangkaian ditemukan');
+            ->assertSee('0 rangkaian ditemukan');
 
         $this->get('/katalog?kategori=buket-snack')
             ->assertOk()
-            ->assertSee('0 rangkaian')
-            ->assertDontSee('Mawar Merona Elegance');
+            ->assertSee('0 rangkaian ditemukan');
 
         $this->get('/katalog?q=baby+breath')
             ->assertOk()
-            ->assertSee('1 rangkaian ditemukan')
-            ->assertSee('Buket Baby Breath Pink')
-            ->assertDontSee('Buket Bunga Stand')
+            ->assertSee('0 rangkaian ditemukan')
             ->assertDontSee('class="visual-gallery-card"', false);
 
         $this->assertDatabaseCount('products', 0);
@@ -294,13 +312,8 @@ class FoundationRepairTest extends TestCase
             ->assertDontSee('Lily Lembut');
     }
 
-    public function test_local_demo_catalog_yields_to_real_products_and_can_be_disabled(): void
+    public function test_saved_products_are_the_only_catalog_source(): void
     {
-        config([
-            'app.env' => 'local',
-            'catalog.demo_enabled' => true,
-        ]);
-
         $category = Category::create([
             'name' => 'Buket Bunga',
             'slug' => 'buket-bunga',
@@ -327,26 +340,20 @@ class FoundationRepairTest extends TestCase
         $this->assertDatabaseCount('products', 1);
     }
 
-    public function test_demo_catalog_requires_local_environment_and_enabled_config(): void
+    public function test_unsaved_catalog_references_are_not_rendered_in_local_or_production(): void
     {
-        config([
-            'app.env' => 'local',
-            'catalog.demo_enabled' => false,
-        ]);
+        config(['app.env' => 'local']);
 
         $this->get('/katalog')
             ->assertOk()
-            ->assertSee('0 rangkaian')
+            ->assertSee('0 rangkaian ditemukan')
             ->assertDontSee('Mawar Merona Elegance');
 
-        config([
-            'app.env' => 'production',
-            'catalog.demo_enabled' => true,
-        ]);
+        config(['app.env' => 'production']);
 
         $this->get('/katalog')
             ->assertOk()
-            ->assertSee('0 rangkaian')
+            ->assertSee('0 rangkaian ditemukan')
             ->assertDontSee('Pastel Dream Bouquet');
     }
 
@@ -441,19 +448,19 @@ class FoundationRepairTest extends TestCase
 
         $this->postJson('/katalog/test-bouquet/estimasi', [
             'option_value_ids' => [999],
+        ])->assertUnprocessable()->assertJsonValidationErrors('option_value_ids');
+
+        $this->postJson('/katalog/test-bouquet/estimasi', [
+            'option_value_ids' => [],
             'add_on_ids' => [999],
-        ])->assertOk()->assertJson([
-            'base_price' => 100000.0,
-            'personalization_total' => 0.0,
-            'add_on_total' => 0.0,
-            'estimated_total' => 100000.0,
-        ]);
+        ])->assertUnprocessable()->assertJsonValidationErrors('add_on_ids');
     }
 
-    public function test_admin_login_route_renders_and_logout_is_protected_by_post(): void
+    public function test_admin_login_alias_uses_shared_login_and_logout_is_protected_by_post(): void
     {
-        $this->get('/admin/login')->assertOk();
-        $this->post('/admin/logout')->assertRedirect('/admin/login');
+        $this->get('/admin/login')->assertRedirect('/login');
+        $this->get('/login')->assertOk()->assertSee('Masuk ke BLOOMÉ');
+        $this->post('/admin/logout')->assertRedirect('/login');
     }
 
     public function test_legacy_whatsapp_transaction_routes_are_not_registered(): void
@@ -475,7 +482,8 @@ class FoundationRepairTest extends TestCase
     {
         $this->get('/custom-bouquet')
             ->assertOk()
-            ->assertSee('Lanjutkan ke Chat Pemesanan')
+            ->assertSee('Buat Ringkasan Pesanan')
+            ->assertSee('data-custom-bouquet-form', false)
             ->assertSee(route('chat.start'), false);
 
         $this->assertTrue(Schema::hasTable('orders'));
@@ -517,14 +525,13 @@ class FoundationRepairTest extends TestCase
 
         $this->postJson('/katalog/required-option-bouquet/estimasi', [
             'option_value_ids' => [],
-            'add_on_ids' => [],
         ])->assertUnprocessable();
     }
 
     public function test_catalog_pages_and_empty_state_render(): void
     {
         $this->get('/')->assertOk();
-        $this->get('/katalog')->assertOk()->assertSee('Belum menemukan yang dicari?');
+        $this->get('/katalog')->assertOk()->assertSee('Katalog sedang disiapkan');
         $this->get('/katalog/not-found-product')->assertNotFound();
     }
 
@@ -579,11 +586,10 @@ class FoundationRepairTest extends TestCase
 
         $this->postJson('/katalog/estimasi-habis/estimasi', [
             'option_value_ids' => [],
-            'add_on_ids' => [],
         ])->assertNotFound();
     }
 
-    public function test_product_detail_displays_saved_add_on_description(): void
+    public function test_product_detail_hides_saved_add_on_without_removing_it(): void
     {
         $category = Category::create([
             'name' => 'Rangkaian Bunga',
@@ -611,7 +617,14 @@ class FoundationRepairTest extends TestCase
 
         $this->get('/katalog/buket-personal')
             ->assertOk()
-            ->assertSee('Kartu kecil untuk menyampaikan pesan Anda.');
+            ->assertDontSee('Kartu kecil untuk menyampaikan pesan Anda.')
+            ->assertDontSee('add_on_ids[]', false);
+
+        $this->assertDatabaseHas('add_ons', ['id' => $addOn->id]);
+        $this->assertDatabaseHas('product_add_ons', [
+            'product_id' => $product->id,
+            'add_on_id' => $addOn->id,
+        ]);
     }
 
     public function test_nested_radio_option_ids_are_flattened_for_estimation(): void
@@ -661,7 +674,6 @@ class FoundationRepairTest extends TestCase
                 (string) $firstOption->id => $firstValue->id,
                 (string) $secondOption->id => $secondValue->id,
             ],
-            'add_on_ids' => [],
         ])
             ->assertOk()
             ->assertJson([
@@ -716,7 +728,6 @@ class FoundationRepairTest extends TestCase
         $this->get('/katalog/produk-kategori-nonaktif')->assertNotFound();
         $this->postJson('/katalog/produk-kategori-nonaktif/estimasi', [
             'option_value_ids' => [],
-            'add_on_ids' => [],
         ])->assertNotFound();
     }
 
@@ -800,14 +811,13 @@ class FoundationRepairTest extends TestCase
         '/admin/produk',
         '/admin/kategori',
         '/admin/personalisasi',
-        '/admin/add-on',
         '/admin/pengaturan',
         ] as $path) {
         $this->actingAs($admin, 'admin')->get($path)->assertOk();
         }
     }
 
-    public function test_estimate_uses_valid_personalization_and_add_on_prices(): void
+    public function test_estimate_uses_personalization_and_rejects_add_on_ids(): void
     {
         $category = Category::create([
             'name' => 'Test Category',
@@ -846,19 +856,23 @@ class FoundationRepairTest extends TestCase
 
         $this->postJson('/katalog/functional-test-bouquet/estimasi', [
             'option_value_ids' => [$value->id],
-            'add_on_ids' => [$addOn->id],
             'note' => 'Pesan test',
         ])
             ->assertOk()
             ->assertJson([
                 'base_price' => 150000.0,
                 'personalization_total' => 25000.0,
-                'add_on_total' => 30000.0,
-                'estimated_total' => 205000.0,
+                'estimated_total' => 175000.0,
             ]);
+        $this->postJson('/katalog/functional-test-bouquet/estimasi', [
+            'option_value_ids' => [$value->id],
+            'add_on_ids' => [$addOn->id],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('add_on_ids');
     }
 
-    public function test_estimate_ignores_unavailable_or_unrelated_add_on(): void
+    public function test_estimate_rejects_unavailable_or_unrelated_add_on_ids(): void
     {
         $category = Category::create([
             'name' => 'Test Category',
@@ -892,13 +906,8 @@ class FoundationRepairTest extends TestCase
             'option_value_ids' => [],
             'add_on_ids' => [$unavailableAddOn->id, $unrelatedAddOn->id],
         ])
-            ->assertOk()
-            ->assertJson([
-                'base_price' => 120000.0,
-                'personalization_total' => 0.0,
-                'add_on_total' => 0.0,
-                'estimated_total' => 120000.0,
-            ]);
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('add_on_ids');
     }
 
     public function test_catalog_ordering_uses_website_chat_instead_of_whatsapp_number(): void
@@ -979,12 +988,11 @@ class FoundationRepairTest extends TestCase
             '/admin/produk',
             '/admin/kategori',
             '/admin/personalisasi',
-            '/admin/add-on',
             '/admin/pengaturan',
         ];
 
         foreach ($paths as $path) {
-            $this->get($path)->assertRedirect('/admin/login');
+            $this->get($path)->assertRedirect('/login');
         }
     }
 }

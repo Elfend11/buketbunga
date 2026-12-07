@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\BusinessSetting;
+use App\Services\CatalogPhotoService;
 use App\Services\WhatsAppLinkGeneratorService;
 
 class StaticPageController extends Controller
@@ -12,7 +13,7 @@ class StaticPageController extends Controller
      * Task ID: ARC-006 / UX-023
      * Catatan: Informasi dan tautan WhatsApp owner pada halaman ini dipertahankan sesuai keputusan pemilik.
      */
-    public function about(WhatsAppLinkGeneratorService $whatsapp)
+    public function about(WhatsAppLinkGeneratorService $whatsapp, CatalogPhotoService $catalogPhotoService)
     {
         $contact = [
             'email' => config('services.bloome.contact_email'),
@@ -21,7 +22,9 @@ class StaticPageController extends Controller
             'address' => 'Jl. Cipto Mangunkusumo, Simpang Tiga, Kec. Loa Janan Ilir, Kota Samarinda, Kalimantan Timur 75132',
         ];
 
-        return view('customer.static.about', compact('contact'));
+        $photoSlides = $catalogPhotoService->slides(5);
+
+        return view('customer.static.about', compact('contact', 'photoSlides'));
     }
 
     /**

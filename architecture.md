@@ -1,6 +1,8 @@
 # SYSTEM ARCHITECTURE DOCUMENT (SAD) (v1.1)
 # BLOOMÉ — Flowers & Stories
 
+> **Scope amendment (v1.2):** Retain this document as the original architecture baseline. The current system also includes the Laravel-backed chat/order workflow and Vue 3 alongside Blade/Vite. The [v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md) supersedes v1.1 statements that customer/order persistence is excluded. It also governs server-side catalog estimation and the removal of active customer/admin Add-on selectors; legacy Add-on tables remain.
+
 ## 1. Document Information
 
 - **Nama Dokumen:** System Architecture Document (SAD)
@@ -14,6 +16,8 @@
 - **Versi Dokumen:** 1.1 (Refined Architecture Baseline — Interactive Catalog & Personalization with WhatsApp Ordering)
 - **Tanggal Efektif:** 20 November 2026
 - **Status Dokumen:** Approved Baseline
+
+> **Current implementation note:** Laravel routes, middleware, controllers, Eloquent models, and services implement both the shared catalog and the customer conversation/order workflow. Blade renders the catalog and admin; Vue 3 powers chat/admin interactions; Vite builds the existing entry points. Catalog estimates are validated and calculated on the server. Chat drafts, quote snapshots, customer approval/revision, and status history use the existing database schema. Payment settlement remains manual/out of scope; no Add-on UI is active.
 
 ---
 

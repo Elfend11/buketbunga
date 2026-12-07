@@ -9,7 +9,7 @@
         @endphp
         @if($primaryImage)
             <div class="gallery-main">
-                <img data-gallery-main src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($primaryImage->image_path) }}" alt="{{ $product->name }}">
+                <img data-gallery-main src="{{ $primaryImage->image_url }}" alt="{{ $product->name }}">
             </div>
             @if($galleryImages->count() > 1)
                 <div class="gallery-thumbnails" role="list" aria-label="Pilih foto produk">
@@ -18,21 +18,18 @@
                                 class="gallery-thumbnail"
                                 role="listitem"
                                 data-gallery-thumb
-                                data-image-src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($image->image_path) }}"
+                                data-image-src="{{ $image->image_url }}"
                                 data-image-alt="Galeri {{ $product->name }} - foto {{ $index + 1 }}"
                                 aria-label="Tampilkan foto {{ $index + 1 }} dari {{ $galleryImages->count() }}"
                                 aria-pressed="{{ $image->is_primary || (!$primaryImage->is_primary && $index === 0) ? 'true' : 'false' }}">
-                            <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($image->image_path) }}" alt="">
+                            <img src="{{ $image->image_url }}" alt="">
                         </button>
                     @endforeach
                 </div>
             @endif
         @elseif($product->image_path)
             @php
-                $isLocalImage = str_starts_with($product->image_path, 'demo/') || str_starts_with($product->image_path, 'bloome/');
-                $productImageUrl = $isLocalImage
-                    ? asset('images/' . $product->image_path)
-                    : \Illuminate\Support\Facades\Storage::disk('public')->url($product->image_path);
+                $productImageUrl = $product->image_url;
             @endphp
             <div class="gallery-main">
                 <img data-gallery-main src="{{ $productImageUrl }}"
@@ -49,9 +46,19 @@
         <span class="detail-category">{{ $product->category->name }}</span>
         <h1>{{ $product->name }}</h1>
         <p class="product-status {{ $product->is_available ? 'product-status--available' : 'product-status--unavailable' }}">
-            {{ $product->is_available ? 'Tersedia untuk dikonfirmasi' : 'Habis untuk sementara' }}
+            @if(!$product->price_confirmed)
+                Harga dan ketersediaan perlu dikonfirmasi
+            @else
+                {{ $product->is_available ? 'Tersedia untuk dikonfirmasi' : 'Habis untuk sementara' }}
+            @endif
         </p>
-        <div class="detail-price">Rp {{ number_format((float) $product->price, 0, ',', '.') }}</div>
+        <div class="detail-price">
+            @if($product->price_confirmed)
+                Rp {{ number_format((float) $product->price, 0, ',', '.') }}
+            @else
+                Harga perlu dikonfirmasi
+            @endif
+        </div>
         @if($product->description)
             <p class="detail-description">{{ $product->description }}</p>
         @endif
@@ -64,14 +71,27 @@
             </div>
         @endif
 
-        @if($product->is_available)
+        @if($product->is_available && $product->price_confirmed)
         <form class="form-grid" data-estimator-form action="{{ route('catalog.estimate', $product->slug) }}" method="POST">
             @csrf
             @foreach($product->personalizationOptions as $option)
                 <fieldset>
                     <legend>{{ $option->name }}{{ $option->is_required ? ' (wajib)' : '' }}</legend>
-                    @foreach($option->values as $value)
-                        @if(in_array($option->type, ['select', 'radio'], true))
+                    @if($option->type === 'select')
+                        <label class="catalog-option-select">
+                            <span class="sr-only">{{ $option->name }}</span>
+                            <select name="option_value_ids[{{ $option->id }}]" @if($option->is_required)required @endif>
+                                <option value="">Pilih {{ strtolower($option->name) }}</option>
+                                @foreach($option->values as $value)
+                                    <option value="{{ $value->id }}">
+                                        {{ $value->value_name }}@if((float) $value->additional_price > 0) — +Rp {{ number_format((float) $value->additional_price, 0, ',', '.') }}@endif
+                                    </option>
+                                @endforeach
+                            </select>
+                        </label>
+                    @else
+                        @foreach($option->values as $value)
+                        @if($option->type === 'radio')
                             <label class="choice-row">
                                 <input type="radio"
                                        name="option_value_ids[{{ $option->id }}]"
@@ -92,26 +112,9 @@
                                 @endif
                             </label>
                         @endif
-                    @endforeach
+                        @endforeach
+                    @endif
                 </fieldset>
-            @endforeach
-
-            @foreach($product->addOns as $addOn)
-                @php
-                    $addOnImage = $addOn->image_path
-                        && \Illuminate\Support\Facades\Storage::disk('public')->exists($addOn->image_path);
-                @endphp
-                <label class="addon-choice{{ $addOnImage ? ' addon-choice--with-image' : '' }}">
-                    <input type="checkbox" name="add_on_ids[]" value="{{ $addOn->id }}">
-                    @if($addOnImage)
-                        <img class="addon-choice-image" src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($addOn->image_path) }}" alt="" loading="lazy">
-                    @endif
-                    <span>{{ $addOn->name }}</span>
-                    <small>+Rp {{ number_format((float) $addOn->price, 0, ',', '.') }}</small>
-                    @if($addOn->description)
-                        <span class="addon-choice-description">{{ $addOn->description }}</span>
-                    @endif
-                </label>
             @endforeach
 
             <label>
@@ -156,8 +159,7 @@
                 <article class="product-card">
                     <a class="product-image" href="{{ route('catalog.show', $related->slug) }}">
                         @if($related->image_path)
-                            @php $isLocalImage = str_starts_with($related->image_path, 'demo/') || str_starts_with($related->image_path, 'bloome/'); @endphp
-                            <img src="{{ $isLocalImage ? asset('images/' . $related->image_path) : \Illuminate\Support\Facades\Storage::disk('public')->url($related->image_path) }}"
+                                <img src="{{ $related->image_url }}"
                                  alt="{{ $related->name }}"
                                  width="1200" height="1600" loading="lazy" decoding="async">
                         @else

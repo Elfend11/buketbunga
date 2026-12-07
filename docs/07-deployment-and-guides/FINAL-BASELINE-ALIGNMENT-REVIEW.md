@@ -1,5 +1,7 @@
 # BLOOME - Final Baseline Alignment Review
 
+> **Historical review notice:** This review describes the earlier v1.1-only scope and predates the confirmed v1.2 development extension. Its claims that no customer accounts, chats, or persisted orders exist are no longer current. The proposal DOCX was subsequently located and reviewed. See the [current v1.2 scope amendment](../PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md); do not use this historical review as the active scope specification.
+
 ## 1. Ringkasan Eksekutif
 
 Tinjauan final dilakukan pada branch `chore/post-merge-local-review` dari commit `1af9d33`.

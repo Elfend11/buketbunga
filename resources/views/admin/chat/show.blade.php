@@ -1,5 +1,7 @@
 @extends('layouts.admin')
 
+@section('body_class', 'admin-body--chat')
+
 @section('content')
 <div class="admin-chat-workspace"
      data-chat-shell
@@ -12,14 +14,18 @@
         <div class="admin-toolbar admin-chat-toolbar">
             <div>
                 <span class="eyebrow">Live chat owner</span>
-                <h1>{{ $conversation->subject ?: 'Percakapan BLOOMÉ' }}</h1>
+                <h1>{{ $conversation->user?->name ?: ($conversation->subject ?: 'Percakapan BLOOMÉ') }}</h1>
                 <p class="muted">
-                    {{ $conversation->user?->name ?? 'Pelanggan' }}
-                    @if($conversation->user?->email) · {{ $conversation->user->email }} @endif
+                    {{ $conversation->user?->email ?: ($conversation->subject ?: 'Percakapan BLOOMÉ') }}
                 </p>
             </div>
             <div class="chat-head-actions">
                 <span class="status status--{{ $conversation->status }}" data-chat-status>{{ $conversation->statusLabel() }}</span>
+                <button class="button button-secondary chat-small-button" type="button"
+                        data-chat-context-toggle aria-expanded="true" aria-controls="admin-chat-context">
+                    Info &amp; Pesanan
+                    @if($orders->isNotEmpty()) <span class="admin-counter">{{ $orders->count() }}</span> @endif
+                </button>
                 <a class="button button-secondary chat-small-button" href="{{ route('admin.chat.index') }}">Semua Chat</a>
             </div>
         </div>
@@ -30,6 +36,7 @@
                     'message' => $message,
                     'role' => 'owner',
                     'conversation' => $conversation,
+                    'messageMetadata' => $messageMetadataById[$message->id] ?? $message->metadata,
                 ])
             @endforeach
         </div>
@@ -47,16 +54,21 @@
                 @csrf
                 <label class="chat-form-field">
                     <span>Balas sebagai owner</span>
-                    <textarea name="body" rows="2" maxlength="2000" required
+                    <textarea name="body" rows="1" maxlength="2000" required data-chat-auto-grow
                               placeholder="Tulis balasan untuk pelanggan..."></textarea>
                 </label>
                 <div class="chat-form-actions">
-                    <span class="chat-form-hint">Balasan akan mengubah status menjadi terhubung dengan owner.</span>
+                    <span class="chat-form-hint sr-only">Balasan akan mengubah status menjadi terhubung dengan owner.</span>
                     <button class="button" type="submit">Kirim Balasan</button>
                 </div>
             </form>
 
-            <div class="chat-tools">
+            <details class="admin-chat-tools-disclosure">
+                <summary>
+                    <span>Lampiran dan tindakan</span>
+                    <small>Foto · Produk · Lokasi</small>
+                </summary>
+                <div class="chat-tools">
                 <form class="chat-form chat-form--inline" method="POST"
                       action="{{ route('admin.chat.image', $conversation) }}"
                       enctype="multipart/form-data" data-chat-ajax>
@@ -124,11 +136,12 @@
                         <button class="button chat-small-button" type="submit">Kirim Lokasi</button>
                     </form>
                 </details>
-            </div>
+                </div>
+            </details>
         </div>
     </section>
 
-    <aside class="admin-chat-side">
+    <aside class="admin-chat-side" id="admin-chat-context">
         <article class="admin-side-card">
             <h2>Status percakapan</h2>
             <form class="form-grid admin-compact-form" method="POST" action="{{ route('admin.chat.status', $conversation) }}">
@@ -157,38 +170,27 @@
 
         <article class="admin-side-card">
             <div class="chat-sidebar-title-row">
-                <h2>Pesanan</h2>
+                <div>
+                    <span class="eyebrow">Review dari chat ini</span>
+                    <h2>Tinjau Pesanan</h2>
+                </div>
                 <a class="chat-inline-link" href="{{ route('admin.orders.index') }}">Semua</a>
             </div>
             @forelse($orders as $order)
-                <div class="admin-order-block">
-                    <div class="admin-order-block-head">
-                        <a class="chat-inline-link" href="{{ route('admin.orders.show', $order) }}">{{ $order->order_code }}</a>
+                <details class="admin-chat-order-review" @if($loop->first && in_array($order->status, [\App\Models\Order::STATUS_PENDING_OWNER, \App\Models\Order::STATUS_AWAITING_CUSTOMER_APPROVAL], true)) open @endif>
+                    <summary>
+                        <span>
+                            <strong>{{ $order->order_code }}</strong>
+                            <small>{{ $order->items->count() }} item · {{ $order->priceStatusLabel() }}</small>
+                        </span>
                         <span class="status status--{{ $order->status }}">{{ $order->statusLabel() }}</span>
-                    </div>
-                    <p class="muted">{{ $order->items->count() }} item · Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}</p>
-                    <form class="form-grid admin-compact-form" method="POST" action="{{ route('admin.orders.status', $order) }}">
-                        @csrf
-                        @method('PATCH')
-                        <label>
-                            Status pesanan
-                            <select name="status" required>
-                                @foreach($orderStatuses as $value => $label)
-                                    <option value="{{ $value }}" @selected($order->status === $value)>{{ $label }}</option>
-                                @endforeach
-                            </select>
-                        </label>
-                        <label>
-                            Total final (opsional)
-                            <input type="number" name="total_amount" min="0" step="1000" value="{{ old('total_amount') }}" placeholder="Kosongkan jika tetap">
-                        </label>
-                        <label>
-                            Catatan owner (opsional)
-                            <textarea name="owner_note" maxlength="1000" rows="2"></textarea>
-                        </label>
-                        <button class="button button-secondary chat-small-button" type="submit">Simpan Status Pesanan</button>
-                    </form>
-                </div>
+                    </summary>
+                    @include('admin.orders.partials.review-summary', [
+                        'order' => $order,
+                        'manageableStatuses' => $orderStatuses,
+                        'returnTo' => 'chat',
+                    ])
+                </details>
             @empty
                 <p class="muted">Belum ada pesanan terkait percakapan ini.</p>
             @endforelse

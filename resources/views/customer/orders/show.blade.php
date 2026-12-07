@@ -1,6 +1,23 @@
 @extends('layouts.app')
 
 @section('content')
+@php
+    $hasQuote = $order->quote_sent_at && is_array($order->quote_snapshot);
+    $hasLegacyPrice = $order->isLegacyPriceConfirmed();
+    $isCustomEstimate = $order->order_type === \App\Models\Order::TYPE_CUSTOM && !$hasQuote && !$hasLegacyPrice;
+    $customBudget = data_get($order->custom_details, 'budget');
+    $customDetailLabels = [
+        'budget' => 'Budget pelanggan (estimasi)',
+        'reference_product' => 'Referensi katalog',
+        'catalog_options' => 'Opsi katalog',
+        'catalog_add_ons' => 'Add-on katalog',
+        'reference_price_breakdown' => 'Rincian harga acuan',
+        'reference_estimated_total' => 'Estimasi katalog',
+        'reference_price_note' => 'Catatan harga',
+        'needed_date' => 'Tanggal dibutuhkan',
+        'wrapping_request' => 'Wrapping/finishing',
+    ];
+@endphp
 <section class="page-header">
     <div class="container">
         <span class="eyebrow">Detail pesanan</span>
@@ -28,7 +45,7 @@
                                 <th>Produk</th>
                                 <th>Personalisasi / add-on</th>
                                 <th>Qty</th>
-                                <th>Subtotal</th>
+                                <th>{{ $hasQuote ? 'Harga snapshot' : ($order->order_type === \App\Models\Order::TYPE_CUSTOM ? 'Harga' : 'Estimasi') }}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -73,7 +90,15 @@
                                         @endif
                                     </td>
                                     <td>{{ $item->quantity }}</td>
-                                    <td>Rp {{ number_format((float) $item->subtotal, 0, ',', '.') }}</td>
+                                    <td>
+                                        @if($isCustomEstimate)
+                                            <span class="muted">Menunggu konfirmasi harga owner</span>
+                                        @elseif($order->order_type === \App\Models\Order::TYPE_CUSTOM)
+                                            <span class="muted">Termasuk dalam total penawaran</span>
+                                        @else
+                                            Rp {{ number_format((float) $item->subtotal, 0, ',', '.') }}
+                                        @endif
+                                    </td>
                                 </tr>
                             @empty
                                 <tr><td colspan="4" class="muted">Belum ada item pesanan.</td></tr>
@@ -83,9 +108,43 @@
                 </div>
 
                 <div class="order-total-panel">
-                    <span>Total pesanan</span>
-                    <strong>Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}</strong>
+                    <span>
+                        @if($hasQuote)
+                            Total penawaran
+                        @elseif($hasLegacyPrice)
+                            Total pesanan lama
+                        @elseif($isCustomEstimate)
+                            Budget pelanggan (estimasi)
+                        @else
+                            Estimasi katalog
+                        @endif
+                    </span>
+                    <strong>
+                        @if($hasQuote)
+                            Rp {{ number_format((float) ($order->quote_snapshot['total_amount'] ?? $order->total_amount), 0, ',', '.') }}
+                        @elseif($hasLegacyPrice)
+                            Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}
+                        @elseif($isCustomEstimate)
+                            {{ is_numeric($customBudget) ? 'Rp ' . number_format((float) $customBudget, 0, ',', '.') : 'Belum ditentukan' }}
+                        @else
+                            Rp {{ number_format((float) $order->subtotal_amount, 0, ',', '.') }}
+                        @endif
+                    </strong>
                 </div>
+                @if($hasQuote)
+                    <div class="order-review-pricing customer-quote-breakdown">
+                        @unless($order->order_type === \App\Models\Order::TYPE_CUSTOM)
+                            <div><span>Subtotal produk &amp; personalisasi</span><strong>Rp {{ number_format((float) ($order->quote_snapshot['base_subtotal'] ?? 0), 0, ',', '.') }}</strong></div>
+                        @endunless
+                        @if((float) ($order->quote_snapshot['custom_fee'] ?? 0) > 0)
+                            <div><span>{{ $order->quote_snapshot['custom_fee_label'] ?? 'Biaya custom/penyesuaian' }}</span><strong>Rp {{ number_format((float) $order->quote_snapshot['custom_fee'], 0, ',', '.') }}</strong></div>
+                        @endif
+                        <div class="order-review-unconfirmed"><span>Biaya pengiriman</span><strong>Menunggu konfirmasi</strong></div>
+                    </div>
+                @endif
+                @if($isCustomEstimate)
+                    <p class="muted">Harga final dan ketersediaan bunga dikonfirmasi owner sebelum pesanan diproses.</p>
+                @endif
             </article>
 
             @if(is_array($order->custom_details) && $order->custom_details !== [])
@@ -95,7 +154,7 @@
                         @foreach($order->custom_details as $key => $value)
                             @if($value !== null && $value !== '')
                                 <div>
-                                    <dt>{{ ucfirst(str_replace('_', ' ', $key)) }}</dt>
+                                    <dt>{{ $customDetailLabels[$key] ?? ucfirst(str_replace('_', ' ', $key)) }}</dt>
                                     <dd>{{ is_numeric($value) && $key === 'budget' ? 'Rp ' . number_format((float) $value, 0, ',', '.') : $value }}</dd>
                                 </div>
                             @endif
@@ -144,6 +203,16 @@
                 <p>
                     <span class="status status--{{ $order->status }}">{{ $order->statusLabel() }}</span>
                 </p>
+                @if($order->owner_accepted_at)
+                    <p class="muted">
+                        Owner menerima pesanan pada {{ $order->owner_accepted_at->format('d M Y, H:i') }}.
+                        @if($order->customer_confirmed_at)
+                            Owner sedang menyiapkan penawaran. Pesanan menunggu persetujuan harga sebelum diproses.
+                        @else
+                            Konfirmasi customer tetap diperlukan sebelum penawaran dapat disiapkan.
+                        @endif
+                    </p>
+                @endif
                 <p class="muted">Owner mengonfirmasi ketersediaan, harga akhir, pembayaran, dan pengiriman melalui chat.</p>
 
                 @if($order->conversation)
@@ -153,8 +222,28 @@
                 @if($order->status === \App\Models\Order::STATUS_DRAFT)
                     <form method="POST" action="{{ route('orders.confirm', $order) }}" class="order-action-form">
                         @csrf
-                        <button class="button" type="submit">Konfirmasi &amp; Kirim ke Owner</button>
+                        <button class="button" type="submit">Kirim Draft ke Owner</button>
                     </form>
+                @endif
+                @if($order->status === \App\Models\Order::STATUS_AWAITING_CUSTOMER_APPROVAL && $hasQuote)
+                    <div class="order-quote-actions">
+                        <form method="POST" action="{{ route('orders.confirm', $order) }}" class="order-action-form">
+                            @csrf
+                            <input type="hidden" name="quote_action_token" value="{{ $order->quoteActionToken() }}">
+                            <button class="button" type="submit">Setujui Penawaran</button>
+                        </form>
+                        <form method="POST" action="{{ route('orders.revision', $order) }}" class="form-grid order-action-form">
+                            @csrf
+                            <input type="hidden" name="quote_action_token" value="{{ $order->quoteActionToken() }}">
+                            <label>
+                                Minta revisi
+                                <textarea name="note" rows="3" maxlength="1000" required placeholder="Jelaskan bagian penawaran yang ingin disesuaikan"></textarea>
+                            </label>
+                            <button class="button button-secondary" type="submit">Kirim Permintaan Revisi</button>
+                        </form>
+                    </div>
+                @elseif($order->status === \App\Models\Order::STATUS_AWAITING_CUSTOMER_APPROVAL)
+                    <p class="muted">Penawaran belum tersedia. Hubungi owner melalui chat.</p>
                 @endif
             </article>
 

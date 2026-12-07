@@ -13,10 +13,16 @@ class AdminCategoryController extends Controller
      * Manajemen Master Kategori Buket
      * Task ID: ARC-006 / UX-029
      */
-    public function index()
+    public function index(Request $request)
     {
-        $categories = Category::withCount('products')->get();
-        return view('admin.categories.index', compact('categories'));
+        $search = trim((string) $request->query('q', ''));
+        $query = Category::withCount('products')->orderBy('name');
+        if ($search !== '') {
+            $query->where('name', 'like', '%' . $search . '%');
+        }
+
+        $categories = $query->paginate(10)->withQueryString();
+        return view('admin.categories.index', compact('categories', 'search'));
     }
 
     public function store(Request $request)

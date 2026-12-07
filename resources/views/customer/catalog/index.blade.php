@@ -8,12 +8,14 @@
             <h1>Katalog Buket</h1>
             <p>Rangkaian untuk perayaan, ucapan, dan cerita yang ingin disampaikan secara hangat.</p>
         </div>
+        @if($photoSlides->isNotEmpty())
         <figure class="catalog-photo">
             @include('customer.partials.photo-slideshow', [
-                'slides' => config('catalog.hero_slides'),
+                'slides' => $photoSlides,
                 'label' => 'Rangkaian bunga di katalog',
             ])
         </figure>
+        @endif
     </div>
 </section>
 <section class="container catalog-content">
@@ -52,55 +54,41 @@
     </div>
     <div class="product-grid">
         @forelse($products as $product)
-            @php
-                $imagePath = $product->image_path;
-                $isLocalImage = is_string($imagePath)
-                    && (str_starts_with($imagePath, 'demo/') || str_starts_with($imagePath, 'bloome/'));
-                $isLocalProduct = $isDemoCatalog;
-            @endphp
             <article class="product-card" id="product-{{ $product->slug }}" tabindex="-1">
-                @if($isLocalProduct)
-                    <div class="product-image">
-                @else
-                    <a class="product-image" href="{{ route('catalog.show', $product->slug) }}" aria-label="Lihat {{ $product->name }}{{ $product->is_available ? '' : ', tidak tersedia' }}">
-                @endif
-                    @unless($isLocalProduct)
-                        <span class="availability-badge {{ $product->is_available ? 'availability-badge--available' : 'availability-badge--unavailable' }}">
+                <a class="product-image" href="{{ route('catalog.show', $product->slug) }}" aria-label="Lihat {{ $product->name }}{{ $product->is_available && $product->price_confirmed ? '' : ', belum dapat dipesan' }}">
+                    <span class="availability-badge {{ $product->is_available && $product->price_confirmed ? 'availability-badge--available' : 'availability-badge--unavailable' }}">
+                        @if(!$product->price_confirmed)
+                            Perlu konfirmasi
+                        @else
                             {{ $product->is_available ? 'Tersedia' : 'Habis' }}
-                        </span>
-                    @endunless
-                    @if($product->image_path)
-                        <img src="{{ $isLocalImage ? asset('images/' . $product->image_path) : \Illuminate\Support\Facades\Storage::disk('public')->url($product->image_path) }}"
+                        @endif
+                    </span>
+                    @if($product->image_url)
+                        <img src="{{ $product->image_url }}"
                              alt="{{ $product->name }}"
                              width="1200" height="1600" loading="lazy" decoding="async">
                     @else
                         <span class="product-image-fallback">BLOOMÉ</span>
                     @endif
-                @if($isLocalProduct)
-                    </div>
-                @else
-                    </a>
-                @endif
+                </a>
                 <div class="product-card-body">
-                    @if($isLocalProduct)
-                        <h3>{{ $product->name }}</h3>
-                    @else
-                        <h3><a href="{{ route('catalog.show', $product->slug) }}">{{ $product->name }}</a></h3>
-                    @endif
+                    <h3><a href="{{ route('catalog.show', $product->slug) }}">{{ $product->name }}</a></h3>
                     <div class="product-meta">
                         <span class="product-category">{{ $product->category->name }}</span>
-                        <span class="product-price">Rp {{ number_format((float) $product->price, 0, ',', '.') }}</span>
+                        @if(!$product->price_confirmed)
+                            <span class="product-price">Harga perlu dikonfirmasi</span>
+                        @else
+                            <span class="product-price">Rp {{ number_format((float) $product->price, 0, ',', '.') }}</span>
+                        @endif
                     </div>
-                    @unless($isLocalProduct)
-                        <a class="product-card-link" href="{{ route('catalog.show', $product->slug) }}">Lihat detail &amp; personalisasi</a>
-                    @endunless
+                    <a class="product-card-link" href="{{ route('catalog.show', $product->slug) }}">Lihat detail &amp; personalisasi</a>
                 </div>
             </article>
         @empty
             <div class="empty-state">
                 <span class="eyebrow">Pilihan rangkaian</span>
-                <h2>Belum menemukan yang dicari?</h2>
-                <p>Ubah kata pencarian atau filter kategori untuk melihat rangkaian lainnya.</p>
+                <h2>{{ request()->filled('q') || request()->filled('kategori') ? 'Belum menemukan yang dicari?' : 'Katalog sedang disiapkan' }}</h2>
+                <p>{{ request()->filled('q') || request()->filled('kategori') ? 'Ubah kata pencarian atau filter kategori untuk melihat rangkaian lainnya.' : 'Owner BLOOMÉ sedang menyiapkan produk yang tersimpan untuk katalog.' }}</p>
                 <a class="button button-secondary" href="{{ route('custom.create') }}">Diskusikan buket custom</a>
             </div>
         @endforelse
@@ -109,35 +97,17 @@
         <div class="catalog-pagination">{{ $products->links() }}</div>
     @endif
 </section>
-@if($isDemoCatalog && !request()->filled('q') && !request()->filled('kategori'))
-    @if(!empty($visualGallery['bouquets']))
+@if(!request()->filled('q') && !request()->filled('kategori'))
+    @if($catalogPhotos->isNotEmpty())
         <section class="section visual-gallery-section">
             <div class="container">
                 <div class="section-heading">
-                    <div><span class="eyebrow">Rangkaian BLOOMÉ</span><h2>Ragam warna floral</h2></div>
+                    <div><span class="eyebrow">Foto dari katalog</span><h2>Ragam rangkaian BLOOMÉ</h2></div>
                 </div>
                 <div class="visual-gallery-track" role="list" tabindex="0" aria-label="Foto rangkaian bunga BLOOMÉ">
-                    @foreach($visualGallery['bouquets'] as $image)
+                    @foreach($catalogPhotos as $image)
                         <figure class="visual-gallery-card" role="listitem">
-                            <img src="{{ asset('images/' . $image['path']) }}"
-                                 alt="{{ $image['alt'] }}"
-                                 width="1200" height="1600" loading="lazy" decoding="async">
-                        </figure>
-                    @endforeach
-                </div>
-            </div>
-        </section>
-    @endif
-    @if(!empty($visualGallery['inspiration']))
-        <section class="section visual-gallery-section visual-gallery-section--inspiration">
-            <div class="container">
-                <div class="section-heading">
-                    <div><span class="eyebrow">Inspirasi floral</span><h2>Warna dan bentuk</h2></div>
-                </div>
-                <div class="visual-gallery-track" role="list" tabindex="0" aria-label="Inspirasi bunga">
-                    @foreach($visualGallery['inspiration'] as $image)
-                        <figure class="visual-gallery-card" role="listitem">
-                            <img src="{{ asset('images/' . $image['path']) }}"
+                            <img src="{{ $image['url'] }}"
                                  alt="{{ $image['alt'] }}"
                                  width="1200" height="1600" loading="lazy" decoding="async">
                         </figure>

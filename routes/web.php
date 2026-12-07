@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\Admin\AdminAddOnController;
 use App\Http\Controllers\Admin\AdminAuthController;
 use App\Http\Controllers\Admin\AdminCategoryController;
 use App\Http\Controllers\Admin\AdminChatController;
@@ -43,7 +42,7 @@ Route::get('/kontak', [StaticPageController::class, 'contact'])->name('static.co
 // ==========================================
 
 Route::get('/login', [CustomerAuthController::class, 'showLoginForm'])->name('login');
-Route::post('/login', [CustomerAuthController::class, 'login'])->middleware('throttle:10,1')->name('login.submit');
+Route::post('/login', [CustomerAuthController::class, 'login'])->middleware('throttle:5,1')->name('login.submit');
 Route::get('/register', [CustomerAuthController::class, 'showRegisterForm'])->name('register');
 Route::post('/register', [CustomerAuthController::class, 'register'])->middleware('throttle:10,1')->name('register.submit');
 Route::post('/logout', [CustomerAuthController::class, 'logout'])->name('logout');
@@ -55,6 +54,9 @@ Route::post('/logout', [CustomerAuthController::class, 'logout'])->name('logout'
 Route::middleware(['auth:web'])->group(function () {
     Route::get('/chat', [CustomerChatController::class, 'index'])->name('chat.index');
     Route::get('/chat/mulai', [CustomerChatController::class, 'start'])->name('chat.start');
+    Route::post('/chat/mulai', [CustomerChatController::class, 'create'])->name('chat.create');
+    Route::post('/chat/pesan', [CustomerChatController::class, 'createCatalogOrder'])->name('chat.order.create');
+    Route::post('/chat/mulai/custom', [CustomerChatController::class, 'startCustom'])->name('chat.custom.start');
     Route::get('/chat/{conversation}', [CustomerChatController::class, 'show'])->name('chat.show');
     Route::get('/chat/{conversation}/messages', [CustomerChatController::class, 'messages'])->name('chat.messages');
     Route::post('/chat/{conversation}/messages', [CustomerChatController::class, 'sendMessage'])->name('chat.messages.store');
@@ -69,6 +71,7 @@ Route::middleware(['auth:web'])->group(function () {
     Route::get('/pesanan/{order}', [CustomerOrderController::class, 'show'])->name('orders.show');
     Route::patch('/pesanan/{order}', [CustomerOrderController::class, 'updateDraft'])->name('orders.update_draft');
     Route::post('/pesanan/{order}/konfirmasi', [CustomerOrderController::class, 'confirm'])->name('orders.confirm');
+    Route::post('/pesanan/{order}/revisi', [CustomerOrderController::class, 'requestRevision'])->name('orders.revision');
 });
 
 // ==========================================
@@ -77,7 +80,7 @@ Route::middleware(['auth:web'])->group(function () {
 
 Route::prefix('admin')->group(function () {
     Route::get('/login', [AdminAuthController::class, 'showLoginForm'])->name('admin.login');
-    Route::post('/login', [AdminAuthController::class, 'login'])->middleware('throttle:5,1')->name('admin.login.submit');
+    Route::post('/login', [CustomerAuthController::class, 'login'])->middleware('throttle:5,1')->name('admin.login.submit');
     Route::post('/logout', [AdminAuthController::class, 'logout'])->name('admin.logout');
 });
 
@@ -103,6 +106,7 @@ Route::prefix('admin')->middleware(['auth:admin'])->group(function () {
     Route::get('/pesanan', [AdminOrderController::class, 'index'])->name('admin.orders.index');
     Route::get('/pesanan/{order}', [AdminOrderController::class, 'show'])->name('admin.orders.show');
     Route::patch('/pesanan/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('admin.orders.status');
+    Route::post('/pesanan/{order}/penawaran', [AdminOrderController::class, 'sendQuote'])->name('admin.orders.quote');
 
     // Manajemen Master Produk
     Route::get('/produk', [AdminProductController::class, 'index'])->name('admin.products.index');
@@ -134,9 +138,4 @@ Route::prefix('admin')->middleware(['auth:admin'])->group(function () {
     Route::delete('/personalisasi/{optionId}/nilai/{valueId}', [AdminPersonalizationController::class, 'destroyValue'])->name('admin.personalization.values.destroy');
     Route::delete('/personalisasi/{optionId}', [AdminPersonalizationController::class, 'destroy'])->name('admin.personalization.destroy');
 
-    // Manajemen Add-on
-    Route::get('/add-on', [AdminAddOnController::class, 'index'])->name('admin.addons.index');
-    Route::post('/add-on', [AdminAddOnController::class, 'store'])->name('admin.addons.store');
-    Route::put('/add-on/{id}', [AdminAddOnController::class, 'update'])->name('admin.addons.update');
-    Route::delete('/add-on/{id}', [AdminAddOnController::class, 'destroy'])->name('admin.addons.destroy');
 });

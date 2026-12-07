@@ -1,6 +1,8 @@
 # USER FLOW & NAVIGATION ARCHITECTURE SPECIFICATION (v1.1)
 # BLOOMÉ — Flowers & Stories
 
+> **Scope amendment (v1.2):** The WhatsApp-only order flows below describe the original baseline. The current extended customer journey is authenticated chat → persisted draft → owner review/offer → customer approval or revision → permitted order status progression. Product-specific personalization is reviewed in order context; Add-on selectors and management screens are not active, while historical structures are retained. See the [v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md) for workflow boundaries and status distinctions.
+
 ## 1. Document Information
 
 - **Nama Dokumen:** User Flow & Navigation Architecture Specification
@@ -14,6 +16,8 @@
 - **Versi Dokumen:** 1.1 (Refined Flow Baseline — Interactive Catalog & Personalization with WhatsApp Ordering)
 - **Tanggal Efektif:** 20 November 2026
 - **Status Dokumen:** Approved Baseline
+
+> **Current-flow authority:** Use the v1.2 amendment's order workflow for implemented behavior. Catalog and custom submissions require customer authentication and persist a draft associated with the customer's conversation. The owner reviews the snapshot and sends an offer; the customer approves that offer or requests revision. Payment and delivery coordination remain separate. Existing v1.1 diagrams below are historical baseline flows where they show direct transaction hand-off, Add-on selection, or no order persistence.
 
 ---
 

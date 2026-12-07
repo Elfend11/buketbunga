@@ -1,5 +1,7 @@
 # BLOOME — Final Post-Baseline Review
 
+> **Historical review notice:** This review predates the confirmed v1.2 extension for authenticated chat, persistent order drafts, owner review/offers, and customer approval. Its v1.1-only conclusions and proposal-file availability statement are historical, not current. See the [current v1.2 scope amendment](../PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md).
+
 ## 1. Review overview
 
 Final review completed on HEAD `fc504a9` for baseline compliance after the prior baseline alignment correction. The active implementation was reviewed across routes, controllers, services, models, views, migrations, tests, configuration, and frontend builds.

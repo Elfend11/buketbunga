@@ -19,6 +19,12 @@
     @else
         <div class="order-list">
             @foreach($orders as $order)
+                @php
+                    $hasQuote = $order->quote_sent_at && is_array($order->quote_snapshot);
+                    $hasLegacyPrice = $order->isLegacyPriceConfirmed();
+                    $isCustomEstimate = $order->order_type === \App\Models\Order::TYPE_CUSTOM && !$hasQuote && !$hasLegacyPrice;
+                    $customBudget = data_get($order->custom_details, 'budget');
+                @endphp
                 <article class="order-card">
                     <div class="order-card-main">
                         <div class="order-card-head">
@@ -31,6 +37,7 @@
 
                         <p class="order-card-date">
                             Dibuat {{ $order->created_at?->format('d M Y, H:i') }}
+                            · Harga: {{ $order->priceStatusLabel() }}
                             @if($order->conversation)
                                 · <a href="{{ route('chat.show', $order->conversation) }}">Buka chat</a>
                             @endif
@@ -40,7 +47,9 @@
                             @forelse($order->items->take(3) as $item)
                                 <li>
                                     <span>{{ $item->product_name }} × {{ $item->quantity }}</span>
-                                    <strong>Rp {{ number_format((float) $item->subtotal, 0, ',', '.') }}</strong>
+                                    @unless($isCustomEstimate || ($order->order_type === \App\Models\Order::TYPE_CUSTOM && $hasQuote))
+                                        <strong>Rp {{ number_format((float) $item->subtotal, 0, ',', '.') }}</strong>
+                                    @endunless
                                 </li>
                             @empty
                                 <li><span>Detail pesanan belum tersedia.</span></li>
@@ -52,14 +61,39 @@
                     </div>
 
                     <div class="order-card-side">
-                        <span class="order-card-total-label">Total</span>
-                        <strong class="order-card-total">Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}</strong>
+                        <span class="order-card-total-label">
+                            @if($hasQuote)
+                                Total penawaran
+                            @elseif($hasLegacyPrice)
+                                Total pesanan lama
+                            @elseif($isCustomEstimate)
+                                Budget pelanggan (estimasi)
+                            @else
+                                Estimasi katalog
+                            @endif
+                        </span>
+                        <strong class="order-card-total">
+                            @if($hasQuote)
+                                Rp {{ number_format((float) ($order->quote_snapshot['total_amount'] ?? $order->total_amount), 0, ',', '.') }}
+                            @elseif($hasLegacyPrice)
+                                Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}
+                            @elseif($isCustomEstimate)
+                                {{ is_numeric($customBudget) ? 'Rp ' . number_format((float) $customBudget, 0, ',', '.') : 'Belum ditentukan' }}
+                            @else
+                                Rp {{ number_format((float) $order->subtotal_amount, 0, ',', '.') }}
+                            @endif
+                        </strong>
+                        @if($isCustomEstimate)
+                            <small class="muted">Harga final dikonfirmasi owner.</small>
+                        @endif
                         <a class="button button-secondary chat-small-button" href="{{ route('orders.show', $order) }}">Lihat Detail</a>
                         @if($order->status === \App\Models\Order::STATUS_DRAFT)
                             <form method="POST" action="{{ route('orders.confirm', $order) }}">
                                 @csrf
-                                <button class="button chat-small-button" type="submit">Konfirmasi</button>
+                                <button class="button chat-small-button" type="submit">Kirim ke Owner</button>
                             </form>
+                        @elseif($order->status === \App\Models\Order::STATUS_AWAITING_CUSTOMER_APPROVAL)
+                            <a class="button chat-small-button" href="{{ route('orders.show', $order) }}">Tinjau Penawaran</a>
                         @endif
                     </div>
                 </article>

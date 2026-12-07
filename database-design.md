@@ -1,6 +1,8 @@
 # DATABASE DESIGN SPECIFICATION & DATA DICTIONARY (v1.1)
 # BLOOMÉ — Flowers & Stories
 
+> **Scope amendment (v1.2):** The 10-entity catalog design below is the original baseline. The current root migration set also contains users, conversations, conversation messages, orders, order items, and order status histories. See the [v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md); do not treat the v1.1 statement that orders/customer accounts are absent as current, and do not infer production migration state from these files. Add-on tables and pivots remain for compatibility/history, but Add-on selection and management are excluded from active UI.
+
 ## 1. Document Information
 
 - **Nama Dokumen:** Database Design Specification & Data Dictionary
@@ -16,6 +18,8 @@
 - **Versi Dokumen:** 1.1 (Refined Catalog & Personalization Baseline — Pemesanan via WhatsApp)
 - **Tanggal Efektif:** 20 November 2026
 - **Status Dokumen:** Approved Baseline
+
+> **Current implementation note:** Root migrations define the persistent customer/chat/order workflow in addition to the v1.1 catalog tables. Order and quote snapshots preserve the agreed item, personalization, and price details. Add-on records are not available in the local database audited on 7 December 2026; retaining their schema does not imply active support in current ordering UI.
 
 ---
 

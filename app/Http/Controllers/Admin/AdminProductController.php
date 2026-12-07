@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreProductRequest;
 use App\Http\Requests\UpdateProductRequest;
 use App\Models\Category;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Services\FileUploadSanitizerService;
@@ -29,7 +30,7 @@ class AdminProductController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Product::with('category')->latest();
+        $query = Product::with(['category', 'personalizationOptions.values'])->latest();
 
         if ($request->filled('kategori')) {
             $query->where('category_id', $request->kategori);
@@ -55,17 +56,21 @@ class AdminProductController extends Controller
     {
         $validated = $request->validated();
         $imagePath = $this->fileService->storeImage($request->file('image'), 'products');
+        $priceConfirmed = array_key_exists('price_confirmed', $validated)
+            ? $request->boolean('price_confirmed')
+            : true;
 
         try {
-            DB::transaction(function () use ($validated, $request, $imagePath): void {
+            DB::transaction(function () use ($validated, $request, $imagePath, $priceConfirmed): void {
                 $product = Product::create([
                     'category_id' => $validated['category_id'],
                     'name' => $validated['name'],
                     'slug' => Str::slug($validated['name']) . '-' . Str::random(4),
                     'price' => $validated['price'],
+                    'price_confirmed' => $priceConfirmed,
                     'description' => $validated['description'],
                     'image_path' => $imagePath,
-                    'is_available' => $request->boolean('is_available'),
+                    'is_available' => $priceConfirmed && $request->boolean('is_available'),
                 ]);
                 ProductImage::create([
                     'product_id' => $product->id,
@@ -101,9 +106,18 @@ class AdminProductController extends Controller
         try {
             DB::transaction(function () use ($id, $validated, $request, $newImagePath, &$oldImagePaths): void {
                 $product = Product::query()->lockForUpdate()->findOrFail($id);
+                $priceConfirmed = array_key_exists('price_confirmed', $validated)
+                    ? $request->boolean('price_confirmed')
+                    : $product->price_confirmed;
 
                 if ($newImagePath !== null) {
                     $oldImagePaths[] = $product->image_path;
+                    if ($product->image_path) {
+                        OrderItem::query()
+                            ->where('product_id', $product->id)
+                            ->whereNull('product_image_path')
+                            ->update(['product_image_path' => $product->image_path]);
+                    }
                     $images = ProductImage::query()
                         ->where('product_id', $product->id)
                         ->orderBy('sort_order')
@@ -144,8 +158,9 @@ class AdminProductController extends Controller
                     'category_id' => $validated['category_id'],
                     'name' => $validated['name'],
                     'price' => $validated['price'],
+                    'price_confirmed' => $priceConfirmed,
                     'description' => $validated['description'],
-                    'is_available' => $request->boolean('is_available'),
+                    'is_available' => $priceConfirmed && $request->boolean('is_available'),
                 ]);
                 $product->save();
             });
@@ -171,6 +186,10 @@ class AdminProductController extends Controller
     public function toggleStatus(int $id)
     {
         $product = Product::findOrFail($id);
+        if (!$product->price_confirmed && !$product->is_available) {
+            return back()->with('error', 'Konfirmasi harga produk sebelum mengaktifkannya di katalog.');
+        }
+
         $product->is_available = !$product->is_available;
         $product->save();
 
@@ -230,6 +249,12 @@ class AdminProductController extends Controller
             $removedImagePath = $image->image_path;
 
             if ($image->is_primary) {
+                $orderSnapshotImage = $product->image_path ?: $image->image_path;
+                OrderItem::query()
+                    ->where('product_id', $product->id)
+                    ->whereNull('product_image_path')
+                    ->update(['product_image_path' => $orderSnapshotImage]);
+
                 $fallback = ProductImage::query()
                     ->where('product_id', $product->id)
                     ->where('id', '!=', $image->id)
@@ -280,6 +305,13 @@ class AdminProductController extends Controller
                 ->all();
             $imagePaths[] = $product->image_path;
 
+            if ($product->image_path) {
+                OrderItem::query()
+                    ->where('product_id', $product->id)
+                    ->whereNull('product_image_path')
+                    ->update(['product_image_path' => $product->image_path]);
+            }
+
             ProductImage::query()->where('product_id', $product->id)->delete();
             $product->delete();
         });
@@ -301,6 +333,7 @@ class AdminProductController extends Controller
                 if (
                     Product::query()->where('image_path', $path)->exists()
                     || ProductImage::query()->where('image_path', $path)->exists()
+                    || OrderItem::query()->where('product_image_path', $path)->exists()
                 ) {
                     continue;
                 }

@@ -2,6 +2,8 @@
 # BLOOMÉ — Flowers & Stories
 ## Software Requirements Specification (SRS)
 
+> **Scope amendment (v1.2):** This v1.1 SRS records the original proposal baseline. The current project scope for customer accounts, Live Chat, persistent order drafts, owner review/offers, customer approval/revisions, status transitions, and current evidence is in [the v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md). These are the requester's approved development changes; this is not evidence of sponsor sign-off or UAT acceptance. Add-on selection is excluded from current customer and admin UI; legacy records and relationships are retained.
+
 **Nama Proyek:** Perancangan Sistem Informasi Pemesanan dan Personalisasi Buket Bunga Berbasis Web  
 **Nama Sistem:** BLOOMÉ — Flowers & Stories  
 **Jenis Sistem:** Web-Based Bouquet Interactive Catalog & Personalization Information System (with WhatsApp Ordering)  
@@ -9,7 +11,7 @@
 **Lokasi Usaha:** Jalan Cipto Mangunkusumo, Simpang Tiga, Loa Janan Ilir, Kota Samarinda, Kalimantan Timur  
 **Metodologi Pengembangan:** Waterfall  
 **Backend Framework:** Laravel (PHP)  
-**Frontend:** HTML, CSS, JavaScript, Blade, Vite  
+**Frontend:** HTML, CSS, JavaScript, Blade, Vue 3, Vite
 **Database:** MySQL 8.0+ (InnoDB)  
 **Dokumen:** Software Requirements Specification (SRS)  
 **Status:** Approved Requirement Baseline (Revisi Konsensus Sistem v1.1)  
@@ -17,6 +19,8 @@
 **Tanggal Efektif:** 20 November 2026  
 
 ---
+
+> **Current implementation note:** Treat sections below as the v1.1 business baseline where they differ from v1.2. Current catalog ordering uses Laravel-backed records and authenticated chat drafts; the owner reviews and quotes drafts in admin, and customer approval/revision is recorded separately from payment and fulfillment. Catalog prices are validated server-side. Personalization remains product-specific and is snapshotted with an order. Add-on selectors and management screens are not active; existing Add-on schema/history is retained. WhatsApp remains available for coordination; no gateway or automatic payment verification is implemented.
 
 # 1. PROJECT OVERVIEW
 

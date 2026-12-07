@@ -13,6 +13,7 @@ class Order extends Model
 
     public const STATUS_DRAFT = 'draft';
     public const STATUS_PENDING_OWNER = 'pending_owner_confirmation';
+    public const STATUS_AWAITING_CUSTOMER_APPROVAL = 'awaiting_customer_approval';
     public const STATUS_AWAITING_PAYMENT = 'awaiting_payment';
     public const STATUS_PROCESSING = 'processing';
     public const STATUS_CRAFTING = 'crafting';
@@ -23,6 +24,7 @@ class Order extends Model
     public const STATUS_LABELS = [
         self::STATUS_DRAFT => 'Draft pesanan',
         self::STATUS_PENDING_OWNER => 'Menunggu konfirmasi owner',
+        self::STATUS_AWAITING_CUSTOMER_APPROVAL => 'Menunggu persetujuan customer',
         self::STATUS_AWAITING_PAYMENT => 'Menunggu pembayaran',
         self::STATUS_PROCESSING => 'Diproses',
         self::STATUS_CRAFTING => 'Sedang dibuat',
@@ -42,6 +44,7 @@ class Order extends Model
         'subtotal_amount',
         'total_amount',
         'custom_details',
+        'quote_snapshot',
         'delivery_address',
         'delivery_map_url',
         'greeting_card_message',
@@ -49,14 +52,23 @@ class Order extends Model
         'owner_note',
         'customer_confirmed_at',
         'owner_confirmed_at',
+        'owner_accepted_at',
+        'quote_sent_at',
+        'quote_accepted_at',
+        'quote_revision_requested_at',
     ];
 
     protected $casts = [
         'subtotal_amount' => 'decimal:2',
         'total_amount' => 'decimal:2',
         'custom_details' => 'array',
+        'quote_snapshot' => 'array',
         'customer_confirmed_at' => 'datetime',
         'owner_confirmed_at' => 'datetime',
+        'owner_accepted_at' => 'datetime',
+        'quote_sent_at' => 'datetime',
+        'quote_accepted_at' => 'datetime',
+        'quote_revision_requested_at' => 'datetime',
     ];
 
     public function user(): BelongsTo
@@ -84,10 +96,76 @@ class Order extends Model
         return self::STATUS_LABELS[$this->status] ?? $this->status;
     }
 
+    public function priceStatusLabel(): string
+    {
+        if ($this->quote_accepted_at) {
+            return 'Harga final disetujui';
+        }
+
+        if ($this->status === self::STATUS_CANCELLED) {
+            return $this->quote_sent_at ? 'Penawaran dibatalkan' : 'Penawaran tidak dibuat';
+        }
+
+        if ($this->quote_revision_requested_at && $this->status === self::STATUS_PENDING_OWNER) {
+            return 'Perlu revisi owner';
+        }
+
+        if ($this->quote_sent_at) {
+            return 'Menunggu persetujuan customer';
+        }
+
+        if ($this->isLegacyPriceConfirmed()) {
+            return 'Harga tercatat pada pesanan lama';
+        }
+
+        return $this->order_type === self::TYPE_CUSTOM
+            ? 'Menunggu konfirmasi owner'
+            : 'Estimasi katalog';
+    }
+
+    public function isLegacyPriceConfirmed(): bool
+    {
+        return $this->owner_confirmed_at !== null && $this->quote_sent_at === null;
+    }
+
+    public function hasAcceptedQuote(): bool
+    {
+        return $this->quote_accepted_at !== null || $this->isLegacyPriceConfirmed();
+    }
+
+    public function quoteActionToken(): ?string
+    {
+        if (!$this->quote_sent_at) {
+            return null;
+        }
+
+        $snapshotToken = data_get($this->quote_snapshot, 'quote_id');
+        if (is_string($snapshotToken) && $snapshotToken !== '') {
+            return $snapshotToken;
+        }
+
+        return hash('sha256', $this->id . '|' . $this->quote_sent_at->format('U.u'));
+    }
+
+    public function availableOwnerStatuses(): array
+    {
+        $allowedStatuses = match ($this->status) {
+            self::STATUS_DRAFT, self::STATUS_PENDING_OWNER, self::STATUS_AWAITING_CUSTOMER_APPROVAL => [self::STATUS_CANCELLED],
+            self::STATUS_AWAITING_PAYMENT => [self::STATUS_AWAITING_PAYMENT, self::STATUS_PROCESSING, self::STATUS_CANCELLED],
+            self::STATUS_PROCESSING => [self::STATUS_PROCESSING, self::STATUS_CRAFTING, self::STATUS_CANCELLED],
+            self::STATUS_CRAFTING => [self::STATUS_CRAFTING, self::STATUS_READY, self::STATUS_CANCELLED],
+            self::STATUS_READY => [self::STATUS_READY, self::STATUS_COMPLETED, self::STATUS_CANCELLED],
+            self::STATUS_COMPLETED => [self::STATUS_COMPLETED],
+            self::STATUS_CANCELLED => [self::STATUS_CANCELLED],
+            default => [],
+        };
+
+        return array_intersect_key(self::ownerManageableStatuses(), array_flip($allowedStatuses));
+    }
+
     public static function ownerManageableStatuses(): array
     {
         return [
-            self::STATUS_PENDING_OWNER => self::STATUS_LABELS[self::STATUS_PENDING_OWNER],
             self::STATUS_AWAITING_PAYMENT => self::STATUS_LABELS[self::STATUS_AWAITING_PAYMENT],
             self::STATUS_PROCESSING => self::STATUS_LABELS[self::STATUS_PROCESSING],
             self::STATUS_CRAFTING => self::STATUS_LABELS[self::STATUS_CRAFTING],

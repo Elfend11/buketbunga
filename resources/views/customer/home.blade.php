@@ -27,27 +27,6 @@
         ];
     });
 
-    if (
-        $featuredCards->isEmpty()
-        && config('catalog.demo_enabled')
-        && in_array(config('app.env'), ['local', 'development'], true)
-    ) {
-        $featuredCards = collect(config('catalog.demo_products'))
-            ->filter(fn (array $product) => str_starts_with($product['image_path'], 'bloome/')
-                && $product['image_path'] !== 'bloome/buket-hadiah-kecantikan.jpeg')
-            ->take(4)
-            ->map(fn (array $product) => [
-                'name' => $product['name'],
-                'slug' => $product['slug'],
-                'price' => $product['price'],
-                'category' => config('catalog.demo_category.name'),
-                'image_url' => asset('images/' . $product['image_path']),
-                'image_alt' => $product['name'],
-                'href' => route('catalog.index') . '#product-' . $product['slug'],
-                'action_label' => 'Lihat di katalog',
-            ])
-            ->values();
-    }
 @endphp
 <section class="hero">
     <div class="container hero-grid">
@@ -59,13 +38,15 @@
                 <a class="button" href="{{ route('catalog.index') }}">Temukan Buket</a>
             </div>
         </div>
+        @if($photoSlides->isNotEmpty())
         <figure class="hero-feature">
             @include('customer.partials.photo-slideshow', [
-                'slides' => config('catalog.hero_slides'),
+                'slides' => $photoSlides,
                 'label' => 'Rangkaian bunga di beranda',
             ])
             <figcaption class="hero-photo-caption">BLOOMÉ <span>Flowers &amp; Stories</span></figcaption>
         </figure>
+        @endif
     </div>
 </section>
 @if($featuredCards->isNotEmpty())

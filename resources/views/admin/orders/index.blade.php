@@ -1,11 +1,11 @@
 @extends('layouts.admin')
 
 @section('content')
-<div class="admin-toolbar">
+<header class="admin-toolbar admin-page-header">
     <div>
         <h1>Manajemen Pesanan</h1>
         <p class="muted">Konfirmasi pesanan pelanggan, tetapkan harga final, dan perbarui status produksi/pengiriman.</p>
-    </div>
+    </header>
 </div>
 
 <form class="admin-filter-form" method="GET" action="{{ route('admin.orders.index') }}">
@@ -42,7 +42,7 @@
                     <th>Pelanggan</th>
                     <th>Jenis</th>
                     <th>Item</th>
-                    <th>Total</th>
+                    <th>Harga / penawaran</th>
                     <th>Status</th>
                     <th>Dibuat</th>
                     <th>Aksi</th>
@@ -50,6 +50,11 @@
             </thead>
             <tbody>
                 @foreach($orders as $order)
+                    @php
+                        $hasQuote = $order->quote_sent_at && is_array($order->quote_snapshot);
+                        $isCustomEstimate = $order->order_type === \App\Models\Order::TYPE_CUSTOM && !$hasQuote && !$order->isLegacyPriceConfirmed();
+                        $customBudget = data_get($order->custom_details, 'budget');
+                    @endphp
                     <tr>
                         <td><strong>{{ $order->order_code }}</strong></td>
                         <td>
@@ -58,8 +63,25 @@
                         </td>
                         <td>{{ $order->order_type === \App\Models\Order::TYPE_CUSTOM ? 'Custom' : 'Katalog' }}</td>
                         <td>{{ $order->items->count() }}</td>
-                        <td>Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}</td>
-                        <td><span class="status status--{{ $order->status }}">{{ $order->statusLabel() }}</span></td>
+                        <td>
+                            @if($hasQuote)
+                                <span class="muted">{{ $order->quote_accepted_at ? 'Harga disetujui' : 'Menunggu persetujuan customer' }}</span><br>
+                                Rp {{ number_format((float) ($order->quote_snapshot['total_amount'] ?? $order->total_amount), 0, ',', '.') }}
+                            @elseif($order->isLegacyPriceConfirmed())
+                                <span class="muted">Total pesanan lama</span><br>
+                                Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}
+                            @elseif($isCustomEstimate)
+                                <span class="muted">Estimasi budget</span><br>
+                                {{ is_numeric($customBudget) ? 'Rp ' . number_format((float) $customBudget, 0, ',', '.') : 'Belum ditentukan' }}
+                            @else
+                                <span class="muted">Estimasi katalog</span><br>
+                                Rp {{ number_format((float) $order->subtotal_amount, 0, ',', '.') }}
+                            @endif
+                        </td>
+                        <td>
+                            <span class="status status--{{ $order->status }}">{{ $order->statusLabel() }}</span>
+                            <div class="muted">{{ $order->priceStatusLabel() }}</div>
+                        </td>
                         <td>{{ $order->created_at?->format('d M Y, H:i') }}</td>
                         <td>
                             <div class="table-actions">
@@ -75,22 +97,6 @@
         </table>
     </div>
 
-    @if($orders->hasPages())
-        <nav class="catalog-pagination" aria-label="Navigasi halaman pesanan">
-            <div>
-                @if($orders->onFirstPage())
-                    <span aria-disabled="true">Sebelumnya</span>
-                @else
-                    <a href="{{ $orders->previousPageUrl() }}" rel="prev">Sebelumnya</a>
-                @endif
-                <span aria-current="page">Halaman {{ $orders->currentPage() }} dari {{ $orders->lastPage() }}</span>
-                @if($orders->hasMorePages())
-                    <a href="{{ $orders->nextPageUrl() }}" rel="next">Berikutnya</a>
-                @else
-                    <span aria-disabled="true">Berikutnya</span>
-                @endif
-            </div>
-        </nav>
-    @endif
+    @include('admin.partials.pagination', ['paginator' => $orders, 'label' => 'pesanan'])
 @endif
 @endsection

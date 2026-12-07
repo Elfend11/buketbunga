@@ -13,7 +13,7 @@
                  aria-roledescription="slide"
                  aria-label="Foto {{ $index + 1 }} dari {{ $slideCount }}"
                  aria-hidden="{{ $index === 0 ? 'false' : 'true' }}">
-                <img src="{{ asset('images/' . $slide['path']) }}"
+                <img src="{{ $slide['url'] }}"
                      alt="{{ $slide['alt'] }}"
                      decoding="async"
                      @if($index === 0) fetchpriority="high" @else loading="lazy" @endif>

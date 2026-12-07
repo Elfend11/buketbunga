@@ -3,9 +3,9 @@
 @section('content')
 <section class="auth-page">
     <div class="auth-card">
-        <span class="eyebrow">Akun Pelanggan BLOOMÉ</span>
-        <h1>Masuk untuk Memesan</h1>
-        <p class="auth-lead">Masuk ke akunmu untuk memulai chat pemesanan, berkonsultasi dengan Asisten BLOOMÉ maupun owner, serta memantau status buketmu.</p>
+        <span class="eyebrow">Akun BLOOMÉ</span>
+        <h1>Masuk ke BLOOMÉ</h1>
+        <p class="auth-lead">Masuk dengan akun pelanggan atau admin. Kamu akan diarahkan ke halaman sesuai dengan akunmu.</p>
 
         @if($errors->any())
             <div class="alert alert-error">
@@ -43,7 +43,7 @@
                 <input type="checkbox" name="remember" value="1" @checked(old('remember'))>
                 <span>Ingat sesi saya di perangkat ini</span>
             </label>
-            <button class="button" type="submit">Masuk &amp; Lanjutkan</button>
+            <button class="button" type="submit">Masuk</button>
         </form>
 
         <p class="auth-switch">

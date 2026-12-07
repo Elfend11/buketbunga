@@ -1,6 +1,8 @@
 # PRODUCT REQUIREMENTS DOCUMENT (PRD) (v1.1)
 # BLOOMÉ — Flowers & Stories
 
+> **Scope amendment (v1.2):** This v1.1 PRD is the original proposal baseline, not a complete description of the current application. The [v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md) governs the explicitly requested Live Chat, persistent drafts/orders, owner order review, offers, revisions, customer approval, order snapshots, and current verification boundaries. These are requester-approved development changes, not sponsor acceptance or UAT sign-off. Add-on selection and management UI are excluded; historical data structures remain.
+
 ## Document Information
 
 - **Nama Dokumen:** Product Requirements Document (PRD)
@@ -14,6 +16,8 @@
 - **Versi Dokumen:** 1.1 (Refined Product Baseline — Interactive Catalog & Personalization with WhatsApp Ordering)
 - **Tanggal Efektif:** 20 November 2026
 - **Status Dokumen:** Approved Baseline
+
+> **Current implementation note:** The customer catalog and admin use the same persistent product/category/image source. The browser requests server-side estimates; authenticated customers create catalog or custom drafts in chat. Owners review and send offers, and customers separately approve or request revisions. Product-linked personalization values are snapshotted on the order. The v1.1 descriptions of guest-only ordering, WhatsApp-only order dispatch, client-trusted price calculations, and active Add-on selectors are baseline history, not current implemented behavior.
 
 ---
 

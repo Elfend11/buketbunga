@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\AddOn;
 use App\Models\Category;
 use App\Models\Conversation;
 use App\Models\Order;
@@ -23,7 +22,6 @@ class AdminDashboardController extends Controller
             'products' => Product::count(),
             'available_products' => Product::where('is_available', true)->count(),
             'personalization_options' => PersonalizationOption::count(),
-            'add_ons' => AddOn::count(),
             'unread_chats' => (int) Conversation::sum('owner_unread_count'),
             'active_orders' => Order::whereNotIn('status', [Order::STATUS_COMPLETED, Order::STATUS_CANCELLED])->count(),
         ];

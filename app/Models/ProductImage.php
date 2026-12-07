@@ -25,5 +25,10 @@ class ProductImage extends Model
     {
         return $this->belongsTo(Product::class, 'product_id');
     }
+
+    public function getImageUrlAttribute(): ?string
+    {
+        return Product::imageUrlForPath($this->image_path);
+    }
 }
 

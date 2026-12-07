@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\Admin;
 use App\Models\Category;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductImage;
+use App\Models\User;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -63,6 +65,37 @@ class AdminProductImageReplacementTest extends TestCase
             $disk->assertExists($product->image_path);
             $disk->assertExists($galleryPath);
             $disk->assertMissing($oldPath);
+        } finally {
+            $this->removeTemporaryUpload($temporaryPath);
+        }
+    }
+
+    public function test_replacing_primary_image_preserves_the_original_photo_for_legacy_order_items(): void
+    {
+        $disk = Storage::fake('public');
+        $oldPath = 'products/order-snapshot-' . Str::uuid() . '.jpg';
+        $disk->put($oldPath, 'ordered product image');
+        [$admin, $category, $product] = $this->createProductWithPrimaryImage($oldPath);
+        $order = $this->createOrderWithItem($product, null);
+        [$temporaryPath, $upload] = $this->createPngUpload('replacement.png');
+
+        try {
+            $response = $this->actingAs($admin, 'admin')->put(
+                route('admin.products.update', $product->id),
+                [
+                    'category_id' => $category->id,
+                    'name' => 'Updated Bouquet',
+                    'price' => 150000,
+                    'description' => 'Updated description',
+                    'image' => $upload,
+                    'is_available' => true,
+                ]
+            );
+
+            $response->assertRedirect(route('admin.products.index'));
+            $this->assertSame($oldPath, $order->items()->firstOrFail()->fresh()->product_image_path);
+            $disk->assertExists($oldPath);
+            $disk->assertExists($product->fresh()->image_path);
         } finally {
             $this->removeTemporaryUpload($temporaryPath);
         }
@@ -318,6 +351,24 @@ class AdminProductImageReplacementTest extends TestCase
         $disk->assertMissing($imagePath);
     }
 
+    public function test_product_delete_preserves_the_photo_snapshot_for_legacy_order_items(): void
+    {
+        $disk = Storage::fake('public');
+        $imagePath = 'products/order-delete-snapshot-' . Str::uuid() . '.jpg';
+        $disk->put($imagePath, 'ordered product image');
+        [$admin, , $product] = $this->createProductWithPrimaryImage($imagePath);
+        $order = $this->createOrderWithItem($product, null);
+
+        $this->actingAs($admin, 'admin')
+            ->delete(route('admin.products.destroy', $product->id))
+            ->assertRedirect(route('admin.products.index'));
+
+        $item = $order->items()->firstOrFail()->fresh();
+        $this->assertNull($item->product_id);
+        $this->assertSame($imagePath, $item->product_image_path);
+        $disk->assertExists($imagePath);
+    }
+
     private function createProductWithPrimaryImage(string $imagePath): array
     {
         $admin = Admin::create([
@@ -347,6 +398,35 @@ class AdminProductImageReplacementTest extends TestCase
         ]);
 
         return [$admin, $category, $product];
+    }
+
+    private function createOrderWithItem(Product $product, ?string $snapshotImagePath): Order
+    {
+        $user = User::create([
+            'name' => 'Order Snapshot Customer',
+            'email' => Str::uuid() . '@example.test',
+            'phone' => '08123456789',
+            'address' => 'Samarinda',
+            'password' => Str::random(32),
+        ]);
+        $order = Order::create([
+            'order_code' => 'BLM-' . Str::upper(Str::random(12)),
+            'user_id' => $user->id,
+            'order_type' => Order::TYPE_CATALOG,
+            'status' => Order::STATUS_DRAFT,
+            'subtotal_amount' => 100000,
+            'total_amount' => 100000,
+        ]);
+        $order->items()->create([
+            'product_id' => $product->id,
+            'product_name' => $product->name,
+            'product_image_path' => $snapshotImagePath,
+            'unit_price' => 100000,
+            'quantity' => 1,
+            'subtotal' => 100000,
+        ]);
+
+        return $order;
     }
 
     private function createPngUpload(string $clientName): array

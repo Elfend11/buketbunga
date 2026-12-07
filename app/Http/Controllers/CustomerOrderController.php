@@ -47,17 +47,51 @@ class CustomerOrderController extends Controller
         return back()->with('success', 'Draft pesanan ' . $order->order_code . ' berhasil diperbarui.');
     }
 
-    public function confirm(Order $order, OrderChatService $orderChat)
+    public function confirm(Request $request, Order $order, OrderChatService $orderChat)
     {
         $this->authorize('update', $order);
+        $validated = $request->validate([
+            'quote_action_token' => ['nullable', 'string', 'max:64'],
+        ]);
 
-        $orderChat->confirmByCustomer($order, Auth::guard('web')->user());
+        $orderChat->confirmByCustomer(
+            $order,
+            Auth::guard('web')->user(),
+            $validated['quote_action_token'] ?? null
+        );
 
         if ($order->conversation_id) {
             return redirect()->route('chat.show', $order->conversation_id)
-                ->with('success', 'Pesanan ' . $order->order_code . ' dikonfirmasi dan diteruskan ke owner.');
+                ->with('success', $order->status === Order::STATUS_AWAITING_PAYMENT
+                    ? 'Penawaran ' . $order->order_code . ' disetujui.'
+                    : 'Draft ' . $order->order_code . ' dikirim ke owner untuk ditinjau.');
         }
 
-        return back()->with('success', 'Pesanan ' . $order->order_code . ' dikonfirmasi.');
+        return back()->with('success', $order->status === Order::STATUS_AWAITING_PAYMENT
+            ? 'Penawaran ' . $order->order_code . ' disetujui.'
+            : 'Draft ' . $order->order_code . ' dikirim ke owner untuk ditinjau.');
+    }
+
+    public function requestRevision(Request $request, Order $order, OrderChatService $orderChat)
+    {
+        $this->authorize('update', $order);
+        $validated = $request->validate([
+            'note' => ['required', 'string', 'max:1000'],
+            'quote_action_token' => ['required', 'string', 'max:64'],
+        ]);
+
+        $orderChat->requestQuoteRevision(
+            $order,
+            Auth::guard('web')->user(),
+            trim($validated['note']),
+            $validated['quote_action_token']
+        );
+
+        if ($order->conversation_id) {
+            return redirect()->route('chat.show', $order->conversation_id)
+                ->with('success', 'Permintaan revisi penawaran telah dikirim ke owner.');
+        }
+
+        return back()->with('success', 'Permintaan revisi penawaran telah dikirim ke owner.');
     }
 }

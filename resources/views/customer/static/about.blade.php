@@ -9,12 +9,14 @@
             <p class="about-brand-line">BLOOMÉ — Flowers &amp; Stories</p>
             <p class="about-description">BLOOMÉ adalah florist di Samarinda yang merangkai buket bunga untuk momen istimewa. Pelanggan dapat menjelajahi katalog, memilih personalisasi, melihat estimasi harga, lalu mengonfirmasi ketersediaan dan pengiriman melalui chat pemesanan BLOOMÉ di website ini. WhatsApp owner tetap tersedia untuk kontak umum dan konsultasi.</p>
         </div>
+        @if($photoSlides->isNotEmpty())
         <figure class="about-image">
             @include('customer.partials.photo-slideshow', [
-                'slides' => config('catalog.hero_slides'),
+                'slides' => $photoSlides,
                 'label' => 'Rangkaian bunga BLOOMÉ',
             ])
         </figure>
+        @endif
     </div>
 </section>
 

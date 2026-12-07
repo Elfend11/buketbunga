@@ -1,6 +1,8 @@
 # TECHNICAL IMPLEMENTATION PLAN & EXECUTION ROADMAP (v1.1)
 # BLOOMÉ — Flowers & Stories
 
+> **Scope amendment (v1.2):** This plan is the proposal's original Waterfall baseline. The current Laravel/Blade/Vue 3 application includes the explicitly requested chat/order extension. Use the [v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md) for current scope, schedule correction, status evidence, and RAB limitations. Current Add-on UI is excluded; legacy database structures remain.
+
 ## 1. Document Information
 
 - **Nama Dokumen:** Technical Implementation Plan & Execution Roadmap
@@ -14,6 +16,8 @@
 - **Versi Dokumen:** 1.1 (Refined Implementation Baseline — Interactive Catalog & WhatsApp Ordering)
 - **Tanggal Efektif:** 20 November 2026
 - **Status Dokumen:** Approved Baseline
+
+> **Current implementation note:** This is the v1.1 planned roadmap, not a completion record. The current repository includes persistent catalog/media, authenticated customer chat and order drafts, owner order review/offers, customer approval/revisions, and snapshots. No sponsor approval of the extension, RAB change, UAT, production deployment, or handover is inferred from repository presence. Add-on selectors/management are not in the active UI.
 
 ---
 

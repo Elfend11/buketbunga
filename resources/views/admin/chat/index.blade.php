@@ -1,12 +1,17 @@
 @extends('layouts.admin')
 
 @section('content')
-<div class="admin-toolbar">
+<header class="admin-toolbar admin-page-header">
     <div>
         <h1>Live Chat Pelanggan</h1>
         <p class="muted">Balas percakapan pelanggan, kirim foto/produk, dan bagikan lokasi toko dari satu dashboard.</p>
+    </header>
+    <div class="table-actions">
+        <span class="admin-counter">{{ $totalUnread }} pesan belum dibaca</span>
+        @if($pendingOrderReviews > 0)
+            <span class="admin-status-pill is-required"><span aria-hidden="true"></span>{{ $pendingOrderReviews }} pesanan perlu ditinjau</span>
+        @endif
     </div>
-    <span class="admin-counter">{{ $totalUnread }} pesan belum dibaca</span>
 </div>
 
 <form class="admin-filter-form" method="GET" action="{{ route('admin.chat.index') }}">
@@ -37,7 +42,7 @@
 @else
     <div class="admin-chat-list">
         @foreach($conversations as $item)
-            <a class="admin-chat-row {{ $item->owner_unread_count > 0 ? 'has-unread' : '' }}"
+            <a class="admin-chat-row {{ $item->owner_unread_count > 0 ? 'has-unread' : '' }} {{ $item->latestOrder && $item->latestOrder->status === \App\Models\Order::STATUS_PENDING_OWNER ? 'has-order-review' : '' }}"
                href="{{ route('admin.chat.show', $item) }}">
                 <span class="admin-chat-avatar">{{ $item->user?->initials() ?? 'PL' }}</span>
                 <span class="admin-chat-row-main">
@@ -51,6 +56,9 @@
                         <span>{{ $item->user?->email }}</span>
                         @if($item->latestOrder)
                             <span>Pesanan {{ $item->latestOrder->order_code }} · {{ $item->latestOrder->statusLabel() }}</span>
+                            @if($item->latestOrder->status === \App\Models\Order::STATUS_PENDING_OWNER)
+                                <span class="admin-status-pill is-required"><span aria-hidden="true"></span>Perlu ditinjau</span>
+                            @endif
                         @endif
                     </span>
                 </span>
@@ -64,22 +72,6 @@
         @endforeach
     </div>
 
-    @if($conversations->hasPages())
-        <nav class="catalog-pagination" aria-label="Navigasi halaman chat">
-            <div>
-                @if($conversations->onFirstPage())
-                    <span aria-disabled="true">Sebelumnya</span>
-                @else
-                    <a href="{{ $conversations->previousPageUrl() }}" rel="prev">Sebelumnya</a>
-                @endif
-                <span aria-current="page">Halaman {{ $conversations->currentPage() }} dari {{ $conversations->lastPage() }}</span>
-                @if($conversations->hasMorePages())
-                    <a href="{{ $conversations->nextPageUrl() }}" rel="next">Berikutnya</a>
-                @else
-                    <span aria-disabled="true">Berikutnya</span>
-                @endif
-            </div>
-        </nav>
-    @endif
+    @include('admin.partials.pagination', ['paginator' => $conversations, 'label' => 'chat'])
 @endif
 @endsection

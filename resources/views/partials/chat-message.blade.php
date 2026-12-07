@@ -1,6 +1,7 @@
 @php
     $isOwner = ($role ?? 'customer') === 'owner';
-    $metadata = is_array($message->metadata) ? $message->metadata : [];
+    $metadataSource = $messageMetadata ?? $message->metadata;
+    $metadata = is_array($metadataSource) ? $metadataSource : [];
     $senderClass = match ($message->sender_type) {
         \App\Models\ConversationMessage::SENDER_CUSTOMER => 'customer',
         \App\Models\ConversationMessage::SENDER_OWNER => 'owner',
@@ -57,9 +58,10 @@
     @if($message->message_type === \App\Models\ConversationMessage::TYPE_PRODUCT_CARD)
         @php
             $productMeta = $metadata;
+            $productAvailable = ($productMeta['is_available'] ?? false) === true;
         @endphp
         <div class="chat-product-card">
-            @if(!empty($productMeta['image_url']))
+            @if($productAvailable && !empty($productMeta['image_url']))
                 <img src="{{ $productMeta['image_url'] }}" alt="{{ $productMeta['name'] ?? 'Buket BLOOMÉ' }}" loading="lazy">
             @else
                 <span class="chat-product-fallback">BLOOMÉ</span>
@@ -70,23 +72,30 @@
                 @if(!empty($productMeta['description']))
                     <p>{{ $productMeta['description'] }}</p>
                 @endif
-                <span class="chat-product-price">
-                    Rp {{ number_format((float) ($productMeta['price'] ?? 0), 0, ',', '.') }}
-                </span>
-                <div class="chat-product-actions">
-                    @if(!empty($productMeta['detail_url']))
-                        <a class="button button-secondary chat-small-button" href="{{ $productMeta['detail_url'] }}">Lihat Detail</a>
-                    @endif
-                    @unless($isOwner)
-                        @if(!empty($productMeta['product_id']))
-                            <form method="POST" action="{{ route('chat.pick_product', $conversation) }}" data-chat-ajax>
-                                @csrf
-                                <input type="hidden" name="product_id" value="{{ $productMeta['product_id'] }}">
-                                <button class="button chat-small-button" type="submit">Pilih Buket</button>
-                            </form>
+                @if($productAvailable)
+                    <span class="chat-product-availability">{{ $productMeta['availability_label'] ?? 'Tersedia di katalog' }}</span>
+                    <span class="chat-product-price">
+                        Rp {{ number_format((float) ($productMeta['price'] ?? 0), 0, ',', '.') }}
+                    </span>
+                    <div class="chat-product-actions">
+                        @if(!empty($productMeta['detail_url']))
+                            <a class="button button-secondary chat-small-button" href="{{ $productMeta['detail_url'] }}">Lihat Detail</a>
                         @endif
-                    @endunless
-                </div>
+                        @unless($isOwner)
+                            @if(!empty($productMeta['product_id']))
+                                <form method="POST" action="{{ route('chat.pick_product', $conversation) }}" data-chat-ajax>
+                                    @csrf
+                                    <input type="hidden" name="product_id" value="{{ $productMeta['product_id'] }}">
+                                    <button class="button chat-small-button" type="submit">Pilih Buket</button>
+                                </form>
+                            @endif
+                        @endunless
+                    </div>
+                @else
+                    <span class="chat-product-availability is-unavailable">
+                        {{ $productMeta['availability_label'] ?? 'Tidak tersedia di katalog saat ini' }}
+                    </span>
+                @endif
             </div>
         </div>
     @endif
@@ -118,6 +127,10 @@
         @php
             $orderMeta = $metadata;
             $orderId = $message->order_id ?? ($orderMeta['order_id'] ?? null);
+            $quoteSnapshot = is_array($orderMeta['quote_snapshot'] ?? null) ? $orderMeta['quote_snapshot'] : [];
+            $isCustomOrder = ($orderMeta['order_type'] ?? null) === \App\Models\Order::TYPE_CUSTOM;
+            $hasQuote = isset($quoteSnapshot['total_amount']);
+            $hasLegacyPrice = !empty($orderMeta['owner_confirmed_at']) && !$hasQuote;
             $orderUrl = $orderId
                 ? ($isOwner ? route('admin.orders.show', $orderId) : route('orders.show', $orderId))
                 : null;
@@ -127,30 +140,107 @@
                 <strong>{{ $orderMeta['order_code'] ?? 'Ringkasan pesanan' }}</strong>
                 <span class="status status--{{ $orderMeta['status'] ?? 'draft' }}">{{ $orderMeta['status_label'] ?? 'Draft pesanan' }}</span>
             </div>
-            @if(!empty($orderMeta['items']) && is_array($orderMeta['items']))
+            @if(!empty($orderMeta['custom_details']))
+                <dl class="chat-order-custom-details">
+                    @foreach([
+                        'customer_name' => 'Nama pemesan',
+                        'flower_type' => 'Jenis bunga',
+                        'reference_product' => 'Referensi katalog',
+                        'catalog_options' => 'Opsi katalog',
+                        'catalog_add_ons' => 'Add-on katalog',
+                        'reference_price_breakdown' => 'Rincian harga acuan',
+                        'reference_estimated_total' => 'Estimasi katalog',
+                        'reference_price_note' => 'Catatan harga',
+                        'reference_image_name' => 'Foto referensi',
+                        'color_theme' => 'Tema warna',
+                        'size' => 'Ukuran',
+                        'budget' => 'Budget pelanggan (estimasi)',
+                        'occasion' => 'Momen',
+                        'needed_date' => 'Tanggal dibutuhkan',
+                        'wrapping_request' => 'Wrapping/finishing',
+                        'greeting_card' => 'Kartu ucapan',
+                        'special_notes' => 'Catatan khusus',
+                    ] as $key => $label)
+                        @if(!empty($orderMeta['custom_details'][$key]))
+                            <div><dt>{{ $label }}</dt><dd>{{ $orderMeta['custom_details'][$key] }}</dd></div>
+                        @endif
+                    @endforeach
+                </dl>
+                @if(!empty($orderMeta['custom_details']['reference_image_message_id']))
+                    @php
+                        $referenceImageRoute = $isOwner ? 'admin.chat.attachment' : 'chat.attachment';
+                        $referenceImageUrl = route($referenceImageRoute, [
+                            $conversation,
+                            $orderMeta['custom_details']['reference_image_message_id'],
+                        ]);
+                    @endphp
+                    <a class="chat-order-reference-image"
+                       href="{{ $referenceImageUrl }}"
+                       target="_blank" rel="noopener noreferrer">
+                        <img src="{{ $referenceImageUrl }}" alt="Foto referensi custom bouquet" loading="lazy">
+                        <span>Lihat foto referensi</span>
+                    </a>
+                @endif
+            @elseif(!empty($orderMeta['items']) && is_array($orderMeta['items']))
                 <ul class="chat-order-items">
                     @foreach($orderMeta['items'] as $item)
                         <li>
                             <span>{{ $item['product_name'] ?? 'Item pesanan' }} × {{ $item['quantity'] ?? 1 }}</span>
-                            <strong>Rp {{ number_format((float) ($item['subtotal'] ?? 0), 0, ',', '.') }}</strong>
+                            <strong>
+                                @if($isCustomOrder)
+                                    Menunggu penawaran
+                                @else
+                                    Rp {{ number_format((float) ($item['subtotal'] ?? 0), 0, ',', '.') }}
+                                @endif
+                            </strong>
+                            @if(!empty($item['personalization_summary']))
+                                <small>
+                                    @foreach($item['personalization_summary'] as $personalization)
+                                        {{ $personalization['option_name'] ?? 'Opsi' }}: {{ $personalization['value_name'] ?? '-' }}@if(!$loop->last), @endif
+                                    @endforeach
+                                </small>
+                            @endif
                         </li>
                     @endforeach
                 </ul>
-            @elseif(!empty($orderMeta['custom_details']))
-                <p class="chat-order-custom">
-                    {{ $orderMeta['custom_details']['flower_type'] ?? 'Custom bouquet' }}
-                    @if(!empty($orderMeta['custom_details']['color_theme']))
-                        · {{ $orderMeta['custom_details']['color_theme'] }}
-                    @endif
-                    @if(!empty($orderMeta['custom_details']['size']))
-                        · {{ $orderMeta['custom_details']['size'] }}
-                    @endif
-                </p>
             @endif
             <div class="chat-order-total">
-                <span>Total</span>
-                <strong>Rp {{ number_format((float) ($orderMeta['total_amount'] ?? 0), 0, ',', '.') }}</strong>
+                @if($hasQuote)
+                    <span>Total penawaran · {{ $orderMeta['price_status'] ?? 'Menunggu persetujuan customer' }}</span>
+                    <strong>Rp {{ number_format((float) ($quoteSnapshot['total_amount'] ?? $orderMeta['total_amount'] ?? 0), 0, ',', '.') }}</strong>
+                @elseif($hasLegacyPrice)
+                    <span>Total pesanan lama · {{ $orderMeta['price_status'] ?? 'Harga tercatat' }}</span>
+                    <strong>Rp {{ number_format((float) ($orderMeta['total_amount'] ?? 0), 0, ',', '.') }}</strong>
+                @elseif($isCustomOrder)
+                    <span>Estimasi budget</span>
+                    <strong>
+                        @if((float) ($orderMeta['custom_details']['budget'] ?? 0) > 0)
+                            Rp {{ number_format((float) $orderMeta['custom_details']['budget'], 0, ',', '.') }}
+                        @else
+                            Belum ditentukan
+                        @endif
+                    </strong>
+                @else
+                    <span>Estimasi katalog · belum menjadi penawaran final</span>
+                    <strong>Rp {{ number_format((float) ($orderMeta['total_amount'] ?? 0), 0, ',', '.') }}</strong>
+                @endif
             </div>
+            @if($hasQuote)
+                <div class="chat-order-quote-breakdown">
+                    @unless($isCustomOrder)
+                        <span>Subtotal produk: Rp {{ number_format((float) ($quoteSnapshot['base_subtotal'] ?? 0), 0, ',', '.') }}</span>
+                    @endunless
+                    @if((float) ($quoteSnapshot['custom_fee'] ?? 0) > 0)
+                        <span>{{ $quoteSnapshot['custom_fee_label'] ?? 'Biaya custom/penyesuaian' }}: Rp {{ number_format((float) $quoteSnapshot['custom_fee'], 0, ',', '.') }}</span>
+                    @endif
+                    <span>Biaya pengiriman: Menunggu konfirmasi</span>
+                </div>
+                @if(!empty($quoteSnapshot['owner_note']))
+                    <p class="chat-order-budget-note">{{ $quoteSnapshot['owner_note'] }}</p>
+                @endif
+            @elseif($isCustomOrder)
+                <p class="chat-order-budget-note">Budget ini hanya acuan. Harga final dikonfirmasi owner sebelum pesanan diproses.</p>
+            @endif
             <div class="chat-product-actions">
                 @if($orderUrl)
                     <a class="button button-secondary chat-small-button" href="{{ $orderUrl }}">Lihat Pesanan</a>
@@ -159,8 +249,27 @@
                     @if(($orderMeta['status'] ?? null) === \App\Models\Order::STATUS_DRAFT && $orderId)
                         <form method="POST" action="{{ route('orders.confirm', $orderId) }}">
                             @csrf
-                            <button class="button chat-small-button" type="submit">Konfirmasi Pesanan</button>
+                            <button class="button chat-small-button" type="submit">Kirim Draft ke Owner</button>
                         </form>
+                    @endif
+                    @if(($orderMeta['status'] ?? null) === \App\Models\Order::STATUS_AWAITING_CUSTOMER_APPROVAL && $hasQuote && $orderId)
+                        <form method="POST" action="{{ route('orders.confirm', $orderId) }}">
+                            @csrf
+                            <input type="hidden" name="quote_action_token" value="{{ $orderMeta['quote_action_token'] ?? $quoteSnapshot['quote_id'] ?? '' }}">
+                            <button class="button chat-small-button" type="submit">Setujui Penawaran</button>
+                        </form>
+                        <details class="chat-order-revision">
+                            <summary class="button button-secondary chat-small-button">Minta Revisi</summary>
+                            <form method="POST" action="{{ route('orders.revision', $orderId) }}">
+                                @csrf
+                                <input type="hidden" name="quote_action_token" value="{{ $orderMeta['quote_action_token'] ?? $quoteSnapshot['quote_id'] ?? '' }}">
+                                <label>
+                                    Catatan revisi
+                                    <textarea name="note" rows="2" maxlength="1000" required placeholder="Jelaskan bagian yang ingin disesuaikan"></textarea>
+                                </label>
+                                <button class="button button-secondary chat-small-button" type="submit">Kirim Permintaan Revisi</button>
+                            </form>
+                        </details>
                     @endif
                 @endunless
             </div>

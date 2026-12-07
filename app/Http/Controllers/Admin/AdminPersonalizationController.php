@@ -10,11 +10,26 @@ use Illuminate\Http\Request;
 
 class AdminPersonalizationController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $options = PersonalizationOption::with(['values', 'products'])->latest()->get();
+        $validated = $request->validate([
+            'product_id' => ['nullable', 'integer', 'exists:products,id'],
+        ]);
+        $search = trim((string) $request->query('q', ''));
+        $query = PersonalizationOption::with(['values', 'products'])->latest();
+        $selectedProduct = isset($validated['product_id'])
+            ? Product::findOrFail((int) $validated['product_id'])
+            : null;
+        if ($selectedProduct) {
+            $query->whereHas('products', fn ($builder) => $builder->whereKey($selectedProduct->id));
+        }
+        if ($search !== '') {
+            $query->where('name', 'like', '%' . $search . '%');
+        }
+
+        $options = $query->paginate(8)->withQueryString();
         $products = Product::orderBy('name')->get();
-        return view('admin.personalization.index', compact('options', 'products'));
+        return view('admin.personalization.index', compact('options', 'products', 'search', 'selectedProduct'));
     }
 
     public function store(Request $request)

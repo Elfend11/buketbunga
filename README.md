@@ -1,22 +1,23 @@
 # BLOOMÉ — Flowers & Stories
 
-BLOOMÉ is a Laravel web application for browsing bouquet products and configuring
-personalization options. The intended customer journey shows an estimated price
-and hands the order details off to the shop through WhatsApp. The website scope
-does not include customer accounts, web checkout, a payment gateway, or storing
-customer orders.
+BLOOMÉ is a Laravel application for the persistent product catalog, product-specific
+personalization, customer conversations, and owner-reviewed order workflow. Customers
+can create an order draft in chat, while the owner reviews details and sends an offer
+for customer approval. WhatsApp remains available for business coordination; there is
+no payment gateway or automated payment verification.
 
 ## Technology
 
 - The lockfile pins Laravel Framework 13.43.0; `composer.json` declares PHP
   `^8.3` (the project baseline uses PHP 8.5.5).
 - MySQL is the configured relational database.
-- Blade, JavaScript, and Vite are used for the web interface and assets.
+- Blade, Vue 3, JavaScript, and Vite are used for the web interface and assets.
 
 ## Project documentation
 
 | Document | Purpose |
 |---|---|
+| [docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md) | Current scope authority and proposal amendment |
 | [requirement.md](requirement.md) | Software requirements and scope |
 | [prd.md](prd.md) | Product requirements |
 | [architecture.md](architecture.md) | Three-layer architecture |
@@ -31,8 +32,14 @@ customer orders.
 
 ## Scope note
 
-The active system follows the Approved Baseline v1.1: customers browse the
-catalog, configure personalization and add-ons, estimate a price, and continue
-through WhatsApp. There is no internal checkout, order, payment, tracking,
-cancellation, or custom-request storage. The `docs/archive/` folder contains
-historical v1.0 material and must not be used as the active specification.
+The original proposal v1.1 remains the business baseline. The v1.2 amendment
+documents the explicitly requested extension for customer authentication, Live
+Chat, persistent order drafts, owner order review, offers, revisions, customer
+approval, and order status history. The v1.1-only statements that orders are
+never stored are superseded for that extension. Historical v1.0 documentation
+remains archived and is not the active specification.
+
+Admin Add-on management remains absent from the UI; related historical data is
+preserved. Add-on selectors are also absent from customer ordering forms; new
+requests cannot submit Add-on selections. Product-linked personalization remains
+available. Payment gateway and automated payment verification are not included.

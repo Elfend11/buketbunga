@@ -1,6 +1,8 @@
 # MASTER PROMPT & PROJECT TASK MANAGEMENT (v1.1)
 # BLOOMÉ — Flowers & Stories
 
+> **Scope amendment (v1.2):** Checklist items below are the original baseline plan and must not be read as proof of completion or current scope. The [v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md) records the current chat/order extension, architecture, data model, verification evidence, and items still requiring owner confirmation. Add-on selectors and management UI are excluded; historical data structures remain.
+
 ## 1. PROJECT INFORMATION & ARCHITECTURE CONTEXT
 
 - **Nama Produk:** BLOOMÉ — Flowers & Stories
@@ -15,7 +17,7 @@
 ### 1.1 Konsep Sistem Terbaru (Revisi v1.1)
 > **"Website berfungsi sebagai katalog interaktif dan media personalisasi buket bunga, sedangkan proses transaksi pemesanan, konfirmasi ketersediaan bahan, negosiasi harga, pembayaran DP 50%, dan koordinasi pengiriman dilanjutkan secara langsung melalui WhatsApp."**
 
-Website **tidak** melakukan checkout, **tidak** menyimpan transaksi di database, **tidak** mengelola status pesanan internal, dan **tidak** menyediakan payment gateway/upload bukti transfer.
+> The statement above is the v1.1 baseline only. It is superseded for the explicitly requested v1.2 extension: authenticated customer chat, persistent order drafts, owner review/offers, customer approval/revisions, snapshots, and permitted status history. No payment gateway or automatic payment verification is included.
 
 ### 1.2 Struktur Tim Pengembang
 
@@ -295,9 +297,4 @@ Task yang bergantung pada keputusan pemilik usaha ditandai secara konsisten:
 
 # 14. PENGESAHAN DOKUMEN TASK MANAGEMENT
 
-Dokumen Master Task Management v1.1 ini disahkan sebagai pedoman operasional seluruh anggota tim:
-
-- **Disusun Oleh:** Jayanti Firdasari (Project Manager & System Analyst)
-- **Ditinjau Bersama:** Riya Monika (UI/UX & Frontend) & Elsa Futri (Backend & DBA)
-- **Disetujui Oleh:** Nabila Febriyani (Project Sponsor / Owner BLOOMÉ)
-- **Tanggal:** 20 November 2026
+Dokumen Master Task Management ini mencatat rencana baseline v1.1. Catatan ini bukan bukti persetujuan sponsor, UAT, penerimaan deliverable, atau serah terima untuk perluasan scope v1.2. Status implementasi dan verifikasi terbaru mengacu pada amendment v1.2.
