@@ -2,6 +2,8 @@
 # BLOOMÉ — Flowers & Stories
 
 > **Scope amendment (v1.2):** Retain this document as the original architecture baseline. The current system also includes the Laravel-backed chat/order workflow and Vue 3 alongside Blade/Vite. The [v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md) supersedes v1.1 statements that customer/order persistence is excluded. It also governs server-side catalog estimation and the removal of active customer/admin Add-on selectors; legacy Add-on tables remain.
+>
+> **Order-operations amendment (v1.3):** The application layer now includes report aggregation, accept/reject decisions, final-price revision auditing, location capture, and the `Sedang Dibuat` status. See section 17 and [DOC-022](docs/02-requirements/DOC-022-order-recap-location-decisions-v1.3.md).
 
 ## 1. Document Information
 
@@ -530,3 +532,81 @@ Arsitektur sistem BLOOMÉ v1.1 ini telah divalidasi memenuhi seluruh kebutuhan f
 **Jayanti Firdasari** (Project Manager & System Analyst)  
 **Riya Monika** (UI/UX Designer & Frontend Developer)  
 Tanggal: 20 November 2026
+
+---
+
+# 17. ADDENDUM ARCHITECTURE v1.3 — ORDER RECAP, DECISIONS, AND FINAL PRICING
+
+## 17.1 Layered responsibility
+
+| Layer | v1.3 responsibility |
+|---|---|
+| Presentation | Blade dashboard/order views with recap filters, location cards, best-seller list, decision form, final-price form, price history, and `Sedang Dibuat` status styling; Vue 3 chat location form accepts `city`. |
+| Application | `AdminDashboardController` and `AdminOrderController` validate filters/actions; `AdminOrderReportService` aggregates recap/statistics; `OrderChatService` enforces decisions, transitions, final pricing, quote reuse, and location updates. |
+| Data | `orders` gains location/decision/final-price fields; `order_price_revisions` stores append-only price changes; existing order items/status histories/quote snapshots remain authoritative history. |
+
+Controllers do not calculate totals in the browser or trust submitted totals. Server-side validation and model/service rules remain authoritative.
+
+## 17.2 Component flow
+
+```text
+Customer confirmation / chat location
+        │
+        ▼
+OrderChatService / CustomerOrderController
+        │ updates delivery_city, address, status
+        ▼
+orders + order_status_histories + conversation_messages
+
+Owner dashboard ──► AdminOrderReportService ──► orders / order_items
+Owner order detail ──► AdminOrderController
+        ├── recordOwnerDecision (accept/reject, once)
+        ├── updateFinalPriceByOwner (orders.total_amount + order_price_revisions)
+        ├── sendQuoteByOwner (saved final total or computed custom fee)
+        └── updateStatusByOwner (accepted → processing/crafting → ready → completed)
+```
+
+## 17.3 Calculation and data-flow decisions
+
+1. **Recap is query-based, not cached.** The dashboard derives values from current orders/items using active filters. This keeps results consistent with the admin order list but may require query optimization at larger data volumes.
+2. **Location is stored, not derived.** `delivery_city` is captured from the customer and snapshotted on the order. The system never infers a city from an account address for recap grouping.
+3. **Sales exclusion is centralized.** `Order::SALE_STATUSES` defines the sale set; report queries use it. Rejected/cancelled statuses are outside the set.
+4. **Units avoid join multiplication.** `order_items` joins `orders` directly for unit/revenue aggregation; product metadata is not joined into the unit sum.
+5. **Decisions are auditable and idempotent.** `owner_accepted_at`/`owner_rejected_at` plus status history provide the audit trail; `hasOwnerDecision()` and status checks prevent repeat decisions.
+6. **Final pricing is order-scoped.** `orders.total_amount` changes; `products.price` stays the master catalog price. `order_price_revisions` records the previous/new values and actor.
+7. **Quote reuse.** A saved final total is used when sending an offer; if no saved total exists, the server computes base subtotal plus the owner's explicit adjustment. Quote revisions reset the order to owner review and require fresh customer approval.
+8. **Status transitions are explicit.** `Order::availableOwnerStatuses()` defines allowed transitions, including `accepted → processing/crafting` and `crafting → ready_for_delivery`. The quote guard prevents production progression before an outstanding quote is approved.
+9. **CSRF/auth/authorization remain unchanged.** Admin routes stay behind the admin guard; customer routes remain user-scoped; order policy checks protect customer access.
+
+## 17.4 Performance and indexing
+
+- `orders.delivery_city` is indexed for location filtering/grouping.
+- `order_price_revisions(order_id, created_at)` supports per-order history.
+- Existing `orders(status, created_at)` and order-item `order_id` indexes support report filters.
+- Best-seller and unit queries use direct joins and aggregation; they should be monitored if order volume grows.
+- Dashboard report queries are executed per request; a future optimization could cache period aggregates, but no cache is claimed in this increment.
+
+## 17.5 Security and integrity
+
+- Only authenticated admins can set decisions, final prices, or statuses.
+- Customers can only confirm/update their own orders and conversations via existing policies/authorization.
+- Request validation enforces allowed decision values, positive final totals, date formats, and location length.
+- Database constraints (foreign keys, decimal precision, unique order code) protect referential and numeric integrity.
+- Price revisions and status histories are append-only audit data; they are not overwritten by later catalog edits.
+- No payment gateway, automatic payment verification, or shipping-cost calculation is introduced.
+
+## 17.6 Trade-offs and unresolved items
+
+| Decision | Trade-off |
+|---|---|
+| Store location as free text | Flexible for any customer location and avoids inventing cities, but values may need normalization later (e.g., "Samarinda" vs "Kota Samarinda"). |
+| Compute recap on demand | Always current and simpler, but potentially heavier at large data volume; caching/materialized summaries are future work. |
+| Order-level final total | Supports owner pricing without rewriting catalog prices, but requires clear UI communication that catalog price is not the final price. |
+| Saved final total reuse | Supports owner pricing workflow, but quote revisions must allow explicit fee changes; the UI shows fee fields during revision. |
+| No payment automation | Keeps scope honest; payment/transfer verification remains manual and outside the web system. |
+
+Unresolved operational items: delivery-fee policy, payment/DP verification, refund policy, production deployment/backups, owner UAT, and whether location values should be normalized to a controlled city list.
+
+## 17.7 Verification
+
+Local automated evidence: `php artisan test --compact` passed with 98 tests and 984 assertions, including 6 recap-focused tests and 103 assertions. This addendum documents repository architecture, not production deployment or UAT.

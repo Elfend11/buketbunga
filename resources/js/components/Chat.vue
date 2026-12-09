@@ -278,6 +278,8 @@ const submitForm = async (form, event) => {
         }
         const addressField = form.querySelector('textarea[name="address"]');
         if (addressField) addressField.value = '';
+        const cityField = form.querySelector('input[name="city"]');
+        if (cityField) cityField.value = '';
         const mapsField = form.querySelector('input[name="maps_url"]');
         if (mapsField) mapsField.value = '';
         const attachPopover = form.closest('[data-attach-popover]');
@@ -698,6 +700,14 @@ onUnmounted(() => {
                             <span>Label lokasi (opsional)</span>
                             <input type="text" name="label" maxlength="120" placeholder="Contoh: Rumah penerima">
                         </label>
+                        <label class="chat-form-field">
+                            <span>Kota / lokasi pengantaran</span>
+                            <input type="text" name="city" maxlength="100" list="bloome-city-options" placeholder="Contoh: Samarinda atau Balikpapan">
+                        </label>
+                        <datalist id="bloome-city-options">
+                            <option value="Samarinda"></option>
+                            <option value="Balikpapan"></option>
+                        </datalist>
                         <label class="chat-form-field">
                             <span>Alamat lengkap</span>
                             <textarea name="address" rows="2" maxlength="500" placeholder="Nama jalan, nomor, kelurahan, kota"></textarea>

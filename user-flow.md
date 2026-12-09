@@ -2,6 +2,8 @@
 # BLOOMÉ — Flowers & Stories
 
 > **Scope amendment (v1.2):** The WhatsApp-only order flows below describe the original baseline. The current extended customer journey is authenticated chat → persisted draft → owner review/offer → customer approval or revision → permitted order status progression. Product-specific personalization is reviewed in order context; Add-on selectors and management screens are not active, while historical structures are retained. See the [v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md) for workflow boundaries and status distinctions.
+>
+> **Order-operations amendment (v1.3):** The owner dashboard and order workspace now include location/period recap, best sellers, accept/reject decisions, final-price setting with revision history, and the `Sedang Dibuat` production stage. Customer location is captured from draft confirmation or chat. See section 10 and [DOC-022](docs/02-requirements/DOC-022-order-recap-location-decisions-v1.3.md).
 
 ## 1. Document Information
 
@@ -220,3 +222,71 @@ Spesifikasi alur pengguna (*User Flow*) v1.1 ini telah diselaraskan 100% dengan 
 **Riya Monika** (UI/UX Designer & Frontend Developer)  
 **Jayanti Firdasari** (Project Manager & System Analyst)  
 Tanggal: 20 November 2026
+
+---
+
+# 10. ADDENDUM USER FLOW v1.3 — REKAP LOKASI, KEPUTUSAN, HARGA FINAL, DAN `SEDANG DIBUAT`
+
+## 10.1 Customer: location and order confirmation
+
+1. Customer opens an authenticated chat and creates a catalog or custom draft.
+2. On the customer order page or chat location form, the customer enters a city/location (`delivery_city`) and address; the UI may suggest Samarinda/Balikpapan but accepts other values.
+3. On `Kirim Draft ke Owner`, the application trims and stores the city/address on the order, then moves the order to `pending_owner_confirmation`.
+4. If the customer later uses the chat location form while an active order exists, the city/address/map URL are stored on that order and reflected in the message metadata.
+5. Blank location is allowed; the order is grouped as `Lokasi belum ditentukan`, never a fabricated city.
+
+## 10.2 Owner: dashboard recap and best sellers
+
+1. Owner opens `Dashboard`.
+2. Owner optionally selects a location and date range.
+3. The dashboard shows total orders, status breakdown, sale orders, units sold, item sales value, accepted/rejected/crafting/completed counts, best sellers, and location cards.
+4. Location cards show order count, sale count, best seller, and recent orders. A link opens the filtered order list for that location.
+5. Rejected/cancelled/non-sale orders are excluded from sale/unit/best-seller metrics.
+
+## 10.3 Owner: accept/reject decision
+
+1. Owner opens an order in `pending_owner_confirmation`.
+2. Owner selects `Diterima` or `Ditolak`, optionally adds a note/reason, and submits.
+3. `Diterima` → status `accepted`, `owner_accepted_at` set; order can proceed to offer/payment/production.
+4. `Ditolak` → status `rejected`, `owner_rejected_at` and `rejection_reason` set; any pending quote snapshot is marked rejected.
+5. The decision writes a status-history row and a chat notice. The decision form disappears; a repeat decision is rejected by validation.
+
+## 10.4 Owner: final order price
+
+1. Before an offer is sent, owner opens `Tentukan harga final pesanan`.
+2. Owner enters a positive final total and optional note.
+3. The application updates the order total and `final_price_confirmed_at`, and appends an `order_price_revisions` row.
+4. The catalog product price is unchanged. Changing the final total again appends another revision.
+5. When the owner sends the offer, the saved final total is reused. If no saved final total exists, the quote uses catalog base subtotal plus the owner-entered adjustment/custom fee.
+6. Customer approval/revision still applies to the quote snapshot.
+
+## 10.5 Production status flow
+
+```text
+accepted / awaiting_payment
+  └─ processing
+       └─ crafting (Sedang Dibuat)
+            └─ ready_for_delivery
+                 └─ completed
+```
+
+- `crafting` displays as `Sedang Dibuat`.
+- The owner can move `accepted → processing/crafting`, `processing → crafting`, `crafting → ready_for_delivery`, and `ready_for_delivery → completed`.
+- Cancellation remains available on eligible non-terminal stages. Rejected/cancelled orders are closed and excluded from sales.
+
+## 10.6 Edge cases
+
+| Case | Handling |
+|---|---|
+| Customer leaves location blank | Store `NULL`; recap groups under `Lokasi belum ditentukan`. |
+| Owner repeats a decision | Validation error; existing decision/timestamps remain unchanged. |
+| Owner sends an offer before customer approves a prior quote | Existing quote guard blocks the transition; customer must approve or request revision. |
+| Owner changes final price after an unapproved quote was sent | Validation rejects the price change; owner must use the quote revision flow. |
+| Order is rejected/cancelled | Excluded from sale counts, units, revenue, and best sellers. |
+| Catalog product price changes later | Order total/quote snapshots and price revisions remain historical; catalog price is not overwritten. |
+| No sales in filter/period | Dashboard shows zero/empty states; no fabricated product or location rows. |
+| Location filter uses `__unassigned` | Order list/dashboard match `delivery_city` null or empty. |
+
+## 10.7 Verification
+
+Automated coverage includes location/period recap, best-seller and unit exclusion, accept/reject persistence and repeat protection, final-price revision/catalog isolation, `Sedang Dibuat` transitions, and location capture from confirmation/chat. Local result: 98 tests, 984 assertions. See `docs/02-requirements/DOC-022-order-recap-location-decisions-v1.3.md`.

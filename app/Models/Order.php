@@ -13,6 +13,8 @@ class Order extends Model
 
     public const STATUS_DRAFT = 'draft';
     public const STATUS_PENDING_OWNER = 'pending_owner_confirmation';
+    public const STATUS_ACCEPTED = 'accepted';
+    public const STATUS_REJECTED = 'rejected';
     public const STATUS_AWAITING_CUSTOMER_APPROVAL = 'awaiting_customer_approval';
     public const STATUS_AWAITING_PAYMENT = 'awaiting_payment';
     public const STATUS_PROCESSING = 'processing';
@@ -24,14 +26,40 @@ class Order extends Model
     public const STATUS_LABELS = [
         self::STATUS_DRAFT => 'Draft pesanan',
         self::STATUS_PENDING_OWNER => 'Menunggu konfirmasi owner',
+        self::STATUS_ACCEPTED => 'Diterima',
+        self::STATUS_REJECTED => 'Ditolak',
         self::STATUS_AWAITING_CUSTOMER_APPROVAL => 'Menunggu persetujuan customer',
         self::STATUS_AWAITING_PAYMENT => 'Menunggu pembayaran',
         self::STATUS_PROCESSING => 'Diproses',
-        self::STATUS_CRAFTING => 'Sedang dibuat',
+        self::STATUS_CRAFTING => 'Sedang Dibuat',
         self::STATUS_READY => 'Siap dikirim atau diambil',
         self::STATUS_COMPLETED => 'Selesai',
         self::STATUS_CANCELLED => 'Dibatalkan',
     ];
+
+    /**
+     * Status yang dihitung sebagai pesanan penjualan aktual.
+     *
+     * Draft, pesanan yang masih menunggu keputusan owner, dan negosiasi
+     * penawaran belum dihitung. Pesanan diterima, diproses, sedang dibuat,
+     * siap, dan selesai dihitung. Pesanan ditolak atau dibatalkan tidak
+     * pernah dihitung sebagai penjualan.
+     */
+    public const SALE_STATUSES = [
+        self::STATUS_ACCEPTED,
+        self::STATUS_AWAITING_PAYMENT,
+        self::STATUS_PROCESSING,
+        self::STATUS_CRAFTING,
+        self::STATUS_READY,
+        self::STATUS_COMPLETED,
+    ];
+
+    public const CLOSED_STATUSES = [
+        self::STATUS_REJECTED,
+        self::STATUS_CANCELLED,
+    ];
+
+    public const UNASSIGNED_LOCATION_LABEL = 'Lokasi belum ditentukan';
 
     protected $table = 'orders';
 
@@ -46,13 +74,17 @@ class Order extends Model
         'custom_details',
         'quote_snapshot',
         'delivery_address',
+        'delivery_city',
         'delivery_map_url',
         'greeting_card_message',
         'customer_note',
         'owner_note',
+        'rejection_reason',
         'customer_confirmed_at',
         'owner_confirmed_at',
         'owner_accepted_at',
+        'owner_rejected_at',
+        'final_price_confirmed_at',
         'quote_sent_at',
         'quote_accepted_at',
         'quote_revision_requested_at',
@@ -66,6 +98,8 @@ class Order extends Model
         'customer_confirmed_at' => 'datetime',
         'owner_confirmed_at' => 'datetime',
         'owner_accepted_at' => 'datetime',
+        'owner_rejected_at' => 'datetime',
+        'final_price_confirmed_at' => 'datetime',
         'quote_sent_at' => 'datetime',
         'quote_accepted_at' => 'datetime',
         'quote_revision_requested_at' => 'datetime',
@@ -91,9 +125,41 @@ class Order extends Model
         return $this->hasMany(OrderStatusHistory::class, 'order_id')->orderBy('id');
     }
 
+    public function priceRevisions(): HasMany
+    {
+        return $this->hasMany(OrderPriceRevision::class, 'order_id')->orderByDesc('id');
+    }
+
     public function statusLabel(): string
     {
         return self::STATUS_LABELS[$this->status] ?? $this->status;
+    }
+
+    public function locationLabel(): string
+    {
+        $city = trim((string) $this->delivery_city);
+
+        return $city !== '' ? $city : self::UNASSIGNED_LOCATION_LABEL;
+    }
+
+    public function hasOwnerDecision(): bool
+    {
+        return $this->owner_accepted_at !== null || $this->owner_rejected_at !== null;
+    }
+
+    public function isRejected(): bool
+    {
+        return $this->status === self::STATUS_REJECTED;
+    }
+
+    public function isClosed(): bool
+    {
+        return in_array($this->status, self::CLOSED_STATUSES, true);
+    }
+
+    public function scopeSales($query)
+    {
+        return $query->whereIn('status', self::SALE_STATUSES);
     }
 
     public function priceStatusLabel(): string
@@ -104,6 +170,14 @@ class Order extends Model
 
         if ($this->status === self::STATUS_CANCELLED) {
             return $this->quote_sent_at ? 'Penawaran dibatalkan' : 'Penawaran tidak dibuat';
+        }
+
+        if ($this->status === self::STATUS_REJECTED) {
+            return 'Pesanan ditolak owner';
+        }
+
+        if ($this->final_price_confirmed_at && !$this->quote_sent_at) {
+            return 'Harga final disimpan, menunggu penawaran';
         }
 
         if ($this->quote_revision_requested_at && $this->status === self::STATUS_PENDING_OWNER) {
@@ -151,12 +225,14 @@ class Order extends Model
     {
         $allowedStatuses = match ($this->status) {
             self::STATUS_DRAFT, self::STATUS_PENDING_OWNER, self::STATUS_AWAITING_CUSTOMER_APPROVAL => [self::STATUS_CANCELLED],
-            self::STATUS_AWAITING_PAYMENT => [self::STATUS_AWAITING_PAYMENT, self::STATUS_PROCESSING, self::STATUS_CANCELLED],
+            self::STATUS_ACCEPTED => [self::STATUS_ACCEPTED, self::STATUS_PROCESSING, self::STATUS_CRAFTING, self::STATUS_CANCELLED],
+            self::STATUS_AWAITING_PAYMENT => [self::STATUS_AWAITING_PAYMENT, self::STATUS_PROCESSING, self::STATUS_CRAFTING, self::STATUS_CANCELLED],
             self::STATUS_PROCESSING => [self::STATUS_PROCESSING, self::STATUS_CRAFTING, self::STATUS_CANCELLED],
             self::STATUS_CRAFTING => [self::STATUS_CRAFTING, self::STATUS_READY, self::STATUS_CANCELLED],
             self::STATUS_READY => [self::STATUS_READY, self::STATUS_COMPLETED, self::STATUS_CANCELLED],
             self::STATUS_COMPLETED => [self::STATUS_COMPLETED],
             self::STATUS_CANCELLED => [self::STATUS_CANCELLED],
+            self::STATUS_REJECTED => [self::STATUS_REJECTED],
             default => [],
         };
 
@@ -166,6 +242,7 @@ class Order extends Model
     public static function ownerManageableStatuses(): array
     {
         return [
+            self::STATUS_ACCEPTED => self::STATUS_LABELS[self::STATUS_ACCEPTED],
             self::STATUS_AWAITING_PAYMENT => self::STATUS_LABELS[self::STATUS_AWAITING_PAYMENT],
             self::STATUS_PROCESSING => self::STATUS_LABELS[self::STATUS_PROCESSING],
             self::STATUS_CRAFTING => self::STATUS_LABELS[self::STATUS_CRAFTING],

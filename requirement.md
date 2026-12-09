@@ -3,6 +3,8 @@
 ## Software Requirements Specification (SRS)
 
 > **Scope amendment (v1.2):** This v1.1 SRS records the original proposal baseline. The current project scope for customer accounts, Live Chat, persistent order drafts, owner review/offers, customer approval/revisions, status transitions, and current evidence is in [the v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md). These are the requester's approved development changes; this is not evidence of sponsor sign-off or UAT acceptance. Add-on selection is excluded from current customer and admin UI; legacy records and relationships are retained.
+>
+> **Order-recap amendment (v1.3):** The current implementation also includes location-based order recap, period filters, sales/best-seller statistics, owner accept/reject decisions, owner-set final order prices with revision history, and the `Sedang Dibuat` production status. See [DOC-022](docs/02-requirements/DOC-022-order-recap-location-decisions-v1.3.md). Where v1.1 statements below say the web stores no customer/order transaction data or has no internal status workflow, the v1.2/v1.3 amendments supersede them for the implemented workflow.
 
 **Nama Proyek:** Perancangan Sistem Informasi Pemesanan dan Personalisasi Buket Bunga Berbasis Web  
 **Nama Sistem:** BLOOMÉ — Flowers & Stories  
@@ -541,3 +543,69 @@ Dokumen Software Requirements Specification (SRS) v1.1 ini telah disesuaikan sec
 - **Ditinjau Bersama:** Riya Monika (UI/UX Designer & Frontend Developer) & Elsa Futri (Backend Developer & DBA)
 - **Disetujui Oleh:** Nabila Febriyani (Project Sponsor / Owner BLOOMÉ)
 - **Tanggal:** 20 November 2026
+
+---
+
+# 12. ADDENDUM SRS v1.3 — REKAP PESANAN, LOKASI, KEPUTUSAN OWNER, DAN HARGA FINAL
+
+Addendum ini mencatat perluasan requirement yang sudah diimplementasikan tanpa menghapus baseline v1.1. Detail lengkap ada di `docs/02-requirements/DOC-022-order-recap-location-decisions-v1.3.md`.
+
+## 12.1 Functional requirements tambahan
+
+| Kode | Requirement | Kriteria penerimaan ringkas |
+|---|---|---|
+| **FR-R01** | Rekap pesanan otomatis per lokasi pelanggan | Pesanan menyimpan `delivery_city` dari konfirmasi draft/chat; dashboard mengelompokkan pesanan berdasarkan nilai tersimpan; lokasi kosong tampil sebagai `Lokasi belum ditentukan`; sistem tidak mengarang lokasi. |
+| **FR-R02** | Filter periode dan lokasi pada dashboard/pesanan | Owner dapat memfilter rekap berdasarkan `date_from`, `date_to`, dan lokasi. Filter dapat dikombinasikan dan berlaku pada statistik, best seller, serta daftar pesanan. |
+| **FR-R03** | Statistik penjualan dan best seller | Dashboard menampilkan total pesanan, jumlah per status, pesanan penjualan aktual, unit terjual, nilai item penjualan, status `Sedang Dibuat`, pesanan selesai, ditolak, dan produk terlaris. |
+| **FR-R04** | Keputusan owner diterima/ditolak | Owner dapat memilih `Diterima` (`accepted`) atau `Ditolak` (`rejected`) pada pesanan `pending_owner_confirmation`; keputusan disimpan dengan timestamp, alasan, riwayat status, dan pesan chat; keputusan tidak dapat diulang. |
+| **FR-R05** | Harga final pesanan oleh owner | Owner dapat menetapkan/mengubah `total_amount` pesanan tanpa mengubah `products.price`; setiap perubahan dicatat pada `order_price_revisions`; harga final tersimpan dipakai saat penawaran dikirim. |
+| **FR-R06** | Status `Sedang Dibuat` | Status `crafting` diberi label `Sedang Dibuat` dan dapat dipilih dari pesanan yang sudah `accepted`/`awaiting_payment`/`processing`; alur produksi berlanjut ke `ready_for_delivery` lalu `completed`. |
+| **FR-R07** | Lokasi dari chat | Form lokasi pelanggan menerima `city`; jika ada pesanan aktif pada percakapan, kota/alamat/tautan peta disimpan ke pesanan dan metadata pesan. |
+
+## 12.2 Business rules tambahan
+
+| Kode | Aturan |
+|---|---|
+| **BR-R01** | Status yang dihitung sebagai penjualan aktual: `accepted`, `awaiting_payment`, `processing`, `crafting`, `ready_for_delivery`, `completed`. `rejected` dan `cancelled` selalu dikeluarkan. |
+| **BR-R02** | Unit terjual dihitung dari `SUM(order_items.quantity)` pada pesanan berstatus penjualan, tanpa join produk, sehingga tidak menggandakan unit. |
+| **BR-R03** | Rekap lokasi hanya memakai `delivery_city` yang tersimpan; nilai kosong tidak diisi dengan lokasi default yang tidak dipilih pelanggan. |
+| **BR-R04** | Keputusan owner hanya dapat dilakukan sekali pada tahap `pending_owner_confirmation`; percobaan kedua ditolak validasi. |
+| **BR-R05** | Harga final pesanan adalah nilai pesanan, bukan perubahan harga katalog. Riwayat harga harus tetap dapat diaudit. |
+| **BR-R06** | Penawaran yang berubah tetap memerlukan persetujuan customer; permintaan revisi bukan persetujuan. |
+| **BR-R07** | Ongkos kirim yang belum dikonfirmasi owner tetap `Menunggu konfirmasi`; sistem tidak boleh mengarang nilai ongkir. |
+
+## 12.3 Status flow
+
+```text
+draft
+  └─ customer confirmation → pending_owner_confirmation
+       ├─ owner accepted → accepted
+       │    └─ processing / crafting (Sedang Dibuat) → ready_for_delivery → completed
+       └─ owner rejected → rejected (terminal)
+
+pending_owner_confirmation / accepted
+  └─ owner quote → awaiting_customer_approval
+       ├─ customer approves → awaiting_payment
+       │    └─ processing / crafting → ready_for_delivery → completed
+       └─ customer requests revision → pending_owner_confirmation → new quote
+```
+
+`cancelled` remains available for eligible non-terminal stages. Rejected/cancelled orders are excluded from sales metrics.
+
+## 12.4 Acceptance criteria tambahan
+
+- [ ] Dashboard menampilkan rekap per lokasi dan periode, best seller, unit terjual, serta jumlah per status tanpa double counting.
+- [ ] Pesanan `rejected` dan `cancelled` tidak muncul sebagai penjualan/unit/best seller.
+- [ ] Owner dapat menerima atau menolak pesanan dan keputusan tersimpan pada riwayat; keputusan ulang ditolak.
+- [ ] Owner dapat menyimpan harga final dan mengubahnya lagi; harga katalog produk tidak berubah; setiap perubahan memiliki baris riwayat harga.
+- [ ] Status `Sedang Dibuat` tampil dan dapat dipakai dalam alur produksi.
+- [ ] Lokasi pelanggan tersimpan dari konfirmasi draft atau chat dan dipakai pada rekap.
+- [ ] Pengujian otomatis dan build frontend lulus pada lingkungan lokal.
+
+## 12.5 Verification
+
+- `php artisan test --compact`: 98 tests passed, 984 assertions.
+- `tests/Feature/AdminOrderRecapTest.php`: 6 tests, 103 assertions for the v1.3 capabilities.
+- `npm run build` and `git diff --check`: recorded in the final report.
+
+This addendum is implementation evidence, not production UAT, payment verification, or sponsor sign-off.

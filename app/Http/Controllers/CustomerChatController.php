@@ -553,11 +553,13 @@ class CustomerChatController extends Controller
             'location_type' => ['required', 'string', 'in:delivery,store'],
             'label' => ['nullable', 'string', 'max:120'],
             'address' => ['nullable', 'string', 'max:500'],
+            'city' => ['nullable', 'string', 'max:100'],
             'maps_url' => ['nullable', 'string', 'max:500', new SafeGoogleMapsUrl()],
         ]);
 
         $address = trim((string) ($validated['address'] ?? ''));
         $mapsUrl = trim((string) ($validated['maps_url'] ?? ''));
+        $city = trim((string) ($validated['city'] ?? ''));
 
         if ($address === '' && $mapsUrl === '') {
             throw ValidationException::withMessages([
@@ -590,19 +592,28 @@ class CustomerChatController extends Controller
                 'location_type' => $validated['location_type'],
                 'label' => $locationLabel,
                 'address' => $address !== '' ? $address : null,
+                'city' => $city !== '' ? $city : null,
                 'maps_url' => $resolvedMapsUrl,
             ],
         ]);
 
         if ($validated['location_type'] === 'delivery') {
             $latestOrder = $conversation->orders()
-                ->whereNotIn('status', [Order::STATUS_COMPLETED, Order::STATUS_CANCELLED])
+                ->whereNotIn('status', [
+                    Order::STATUS_COMPLETED,
+                    Order::STATUS_CANCELLED,
+                    Order::STATUS_REJECTED,
+                ])
                 ->first();
             if ($latestOrder) {
-                $latestOrder->update([
+                $updates = [
                     'delivery_address' => $address !== '' ? $address : $latestOrder->delivery_address,
                     'delivery_map_url' => $resolvedMapsUrl,
-                ]);
+                ];
+                if ($city !== '') {
+                    $updates['delivery_city'] = $city;
+                }
+                $latestOrder->update($updates);
             }
         }
 

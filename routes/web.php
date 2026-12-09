@@ -106,6 +106,7 @@ Route::prefix('admin')->middleware(['auth:admin'])->group(function () {
     Route::get('/pesanan', [AdminOrderController::class, 'index'])->name('admin.orders.index');
     Route::get('/pesanan/{order}', [AdminOrderController::class, 'show'])->name('admin.orders.show');
     Route::patch('/pesanan/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('admin.orders.status');
+    Route::patch('/pesanan/{order}/harga', [AdminOrderController::class, 'updatePrice'])->name('admin.orders.price');
     Route::post('/pesanan/{order}/penawaran', [AdminOrderController::class, 'sendQuote'])->name('admin.orders.quote');
 
     // Manajemen Master Produk

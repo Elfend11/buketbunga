@@ -2,6 +2,8 @@
 # BLOOMÉ — Flowers & Stories
 
 > **Scope amendment (v1.2):** This v1.1 PRD is the original proposal baseline, not a complete description of the current application. The [v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md) governs the explicitly requested Live Chat, persistent drafts/orders, owner order review, offers, revisions, customer approval, order snapshots, and current verification boundaries. These are requester-approved development changes, not sponsor acceptance or UAT sign-off. Add-on selection and management UI are excluded; historical data structures remain.
+>
+> **Order-operations amendment (v1.3):** The product now also includes location/period order recap, sales and best-seller statistics, owner accept/reject decisions, owner-managed final order pricing with an audit trail, and the `Sedang Dibuat` status. See [DOC-022](docs/02-requirements/DOC-022-order-recap-location-decisions-v1.3.md).
 
 ## Document Information
 
@@ -372,3 +374,54 @@ Dokumen Product Requirements Document (PRD) v1.1 ini telah disesuaikan dan disah
 - **Ditinjau Bersama:** Riya Monika (UI/UX Designer & Frontend Developer) & Elsa Futri (Backend Developer & DBA)
 - **Disetujui Oleh:** Nabila Febriyani (Project Sponsor / Owner BLOOMÉ)
 - **Tanggal:** 20 November 2026
+
+---
+
+# 16. ADDENDUM PRD v1.3 — ORDER RECAP, DECISIONS, FINAL PRICE, AND `SEDANG DIBUAT`
+
+## 16.1 Product problem
+
+Pemilik usaha membutuhkan satu tempat kerja untuk melihat pesanan per lokasi dan periode, mengetahui produk terlaris, memutuskan pesanan diterima/ditolak, menetapkan harga final pesanan tanpa mengubah harga katalog, dan memantau tahap produksi `Sedang Dibuat`.
+
+## 16.2 Product capabilities
+
+| Capability | User value | Acceptance signal |
+|---|---|---|
+| Location and period recap | Owner can evaluate demand per delivery city and period. | Dashboard cards/list group by stored `delivery_city`; period/location filters combine. |
+| Sales and best-seller stats | Owner sees actual sale orders, units, item value, and top products. | Rejected/cancelled/non-sale orders are excluded; units are not double-counted. |
+| Accept/reject decision | Owner can make an explicit, auditable decision. | Status, timestamp, reason, history, chat notice, and repeat protection are present. |
+| Final order price | Owner can adjust the commercial value of an order without changing catalog pricing. | `orders.total_amount` changes; `products.price` remains; revision rows are created. |
+| `Sedang Dibuat` | Owner can track production work. | `crafting` label is `Sedang Dibuat`; transition follows accepted/processing → crafting → ready → completed. |
+| Customer location | Recap uses the location the customer actually supplied. | `delivery_city` is captured from draft confirmation or chat; blank becomes `Lokasi belum ditentukan`. |
+
+## 16.3 Product rules
+
+1. The dashboard must show total orders, status counts, sale orders, units sold, sales item value, accepted/rejected/crafting/completed counts, best sellers, and location recap.
+2. Actual sales use `accepted`, `awaiting_payment`, `processing`, `crafting`, `ready_for_delivery`, and `completed`. `rejected` and `cancelled` are never sales.
+3. Best sellers and units use sale-status order items only; the unit query must not join products in a way that multiplies rows.
+4. Owner decisions are one-time decisions at `pending_owner_confirmation`; a second decision is rejected.
+5. Rejection stores a reason and a rejection timestamp; acceptance stores an acceptance timestamp.
+6. The owner may set or adjust the final order total before the offer is sent. The saved total is reused by the offer flow.
+7. The catalog price is the product master price and is not rewritten by order-level pricing.
+8. Delivery cost remains pending until the owner confirms it.
+9. Location grouping uses only stored customer-provided location values; no default city is invented.
+
+## 16.4 KPIs for this increment
+
+| KPI | Measurement |
+|---|---|
+| Recap correctness | Automated tests compare filtered totals/status counts with seeded orders across locations, dates, and statuses. |
+| Sales exclusion correctness | Rejected/cancelled orders do not appear in sale counts, units, revenue, or best sellers. |
+| Decision integrity | Accepted/rejected timestamps/reasons/history exist; repeat decision returns validation error. |
+| Price auditability | Each changed final total has a price revision row with previous/new values; catalog price unchanged. |
+| Production flow clarity | `Sedang Dibuat` label and allowed transitions are covered by feature tests. |
+| Location traceability | Customer confirmation and chat location update the order's stored city and recap grouping. |
+
+## 16.5 Out of scope for this increment
+
+- Automated payment gateway, bank reconciliation, or transfer proof verification.
+- Automatic shipping-fee calculation or courier integration.
+- Multi-city delivery routing or geocoding beyond the stored customer location/map URL.
+- Production deployment, owner UAT sign-off, or financial acceptance.
+
+See `docs/02-requirements/DOC-022-order-recap-location-decisions-v1.3.md` for the detailed requirements, status model, calculations, and test evidence.

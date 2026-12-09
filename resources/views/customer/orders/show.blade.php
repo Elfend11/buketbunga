@@ -5,6 +5,10 @@
     $hasQuote = $order->quote_sent_at && is_array($order->quote_snapshot);
     $hasLegacyPrice = $order->isLegacyPriceConfirmed();
     $isCustomEstimate = $order->order_type === \App\Models\Order::TYPE_CUSTOM && !$hasQuote && !$hasLegacyPrice;
+    $canConfirmDetails = $order->status === \App\Models\Order::STATUS_DRAFT
+        || ($order->status === \App\Models\Order::STATUS_ACCEPTED
+            && $order->owner_accepted_at
+            && !$order->customer_confirmed_at);
     $customBudget = data_get($order->custom_details, 'budget');
     $customDetailLabels = [
         'budget' => 'Budget pelanggan (estimasi)',
@@ -163,7 +167,7 @@
                 </article>
             @endif
 
-            @if($order->greeting_card_message || $order->customer_note || $order->owner_note)
+            @if($order->greeting_card_message || $order->customer_note || $order->owner_note || $order->rejection_reason)
                 <article class="order-panel">
                     <h2>Catatan</h2>
                     @if($order->greeting_card_message)
@@ -174,6 +178,9 @@
                     @endif
                     @if($order->owner_note)
                         <div class="order-note-box"><strong>Catatan owner</strong><p>{{ $order->owner_note }}</p></div>
+                    @endif
+                    @if($order->rejection_reason)
+                        <div class="order-note-box"><strong>Alasan penolakan</strong><p>{{ $order->rejection_reason }}</p></div>
                     @endif
                 </article>
             @endif
@@ -219,10 +226,18 @@
                     <a class="button" href="{{ route('chat.show', $order->conversation) }}">Buka Chat Pesanan</a>
                 @endif
 
-                @if($order->status === \App\Models\Order::STATUS_DRAFT)
-                    <form method="POST" action="{{ route('orders.confirm', $order) }}" class="order-action-form">
+                @if($canConfirmDetails)
+                    <form method="POST" action="{{ route('orders.confirm', $order) }}" class="order-action-form form-grid">
                         @csrf
-                        <button class="button" type="submit">Kirim Draft ke Owner</button>
+                        <label>
+                            Kota / lokasi pengantaran
+                            <input type="text" name="delivery_city" maxlength="100" list="bloome-city-options" value="{{ old('delivery_city', $order->delivery_city) }}" placeholder="Contoh: Samarinda atau Balikpapan">
+                        </label>
+                        <datalist id="bloome-city-options">
+                            <option value="Samarinda"></option>
+                            <option value="Balikpapan"></option>
+                        </datalist>
+                        <button class="button" type="submit">{{ $order->status === \App\Models\Order::STATUS_DRAFT ? 'Kirim Draft ke Owner' : 'Konfirmasi Detail Pesanan' }}</button>
                     </form>
                 @endif
                 @if($order->status === \App\Models\Order::STATUS_AWAITING_CUSTOMER_APPROVAL && $hasQuote)
@@ -247,12 +262,15 @@
                 @endif
             </article>
 
-            @if($order->delivery_address || $order->delivery_map_url)
+            @if($order->delivery_city || $order->delivery_address || $order->delivery_map_url)
                 <article class="order-panel">
                     <h2>Pengantaran</h2>
-                    @if($order->delivery_address)
-                        <p>{{ $order->delivery_address }}</p>
-                    @endif
+                    <dl class="order-definition-list">
+                        <div><dt>Kota / lokasi</dt><dd>{{ $order->locationLabel() }}</dd></div>
+                        @if($order->delivery_address)
+                            <div><dt>Alamat</dt><dd>{{ $order->delivery_address }}</dd></div>
+                        @endif
+                    </dl>
                     @if($order->delivery_map_url)
                         <a class="button button-secondary chat-small-button" href="{{ $order->delivery_map_url }}" target="_blank" rel="noopener noreferrer">Buka Google Maps</a>
                     @endif
@@ -279,6 +297,14 @@
                             Catatan untuk owner
                             <textarea name="customer_note" maxlength="1000">{{ old('customer_note', $order->customer_note) }}</textarea>
                         </label>
+                        <label>
+                            Kota / lokasi pengantaran
+                            <input type="text" name="delivery_city" maxlength="100" list="bloome-city-options-draft" value="{{ old('delivery_city', $order->delivery_city) }}" placeholder="Contoh: Samarinda atau Balikpapan">
+                        </label>
+                        <datalist id="bloome-city-options-draft">
+                            <option value="Samarinda"></option>
+                            <option value="Balikpapan"></option>
+                        </datalist>
                         <label>
                             Alamat pengantaran
                             <textarea name="delivery_address" maxlength="500">{{ old('delivery_address', $order->delivery_address) }}</textarea>

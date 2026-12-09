@@ -8,6 +8,7 @@
 - **Authority:** This amendment records the requester's explicit development decision to implement the extension while retaining the proposal as the baseline. It is not evidence of a separate sponsor signature, RAB approval, UAT acceptance, production deployment, or formal handover.
 - **Precedence:** Read the proposal and this amendment together. Where v1.1 says that customers are anonymous, orders are never stored, or all order handling is outside the website, this v1.2 amendment supersedes that statement for the extended workflow described below. Unchanged catalog, personalization, brand, and business constraints remain based on v1.1.
 - **Repository status:** The application already contains the described Laravel, Blade, Vue 3, and database workflow. This document does not assert that every production, owner-acceptance, or deployment activity is complete.
+- **Successor addendum (v1.3):** Order-recap/location statistics, owner accept/reject decisions, final order pricing with revision history, and `Sedang Dibuat` are documented in [DOC-022](02-requirements/DOC-022-order-recap-location-decisions-v1.3.md). Where this v1.2 document lists statuses or says no new status is introduced, the v1.3 addendum and current root documentation take precedence.
 
 ## 2. Scope lineage
 
@@ -92,7 +93,7 @@ These are website-mediated inquiry and order-management features, not a payment 
 4. An owner offer is distinct from a draft, customer-approved order, payment, and production work.
 5. A changed offer requires customer approval again; a revision request is not approval.
 6. Unknown shipping or custom costs are not included as fabricated final amounts.
-7. Order status transitions use the existing model's allowed transitions; no new status is introduced by this amendment.
+7. Order status transitions use the model's allowed transitions. This v1.2 amendment did not introduce new statuses; the later v1.3 order-operations addendum adds `accepted`/`rejected`, labels `crafting` as `Sedang Dibuat`, and defines the sale-status set.
 8. Add-on is excluded from active customer/admin selection UI. Hiding it does not delete historical Add-on data or its relationships.
 9. A direct WhatsApp hand-off remains a proposal-baseline channel where provided; it does not replace the persistent conversation/order extension.
 
@@ -119,7 +120,7 @@ The proposal's original three-layer/Waterfall descriptions remain valid at the p
 
 ## 8. Database and data protection
 
-The v1.1 catalog baseline documents 10 business entities. The current root migration set adds six workflow entities: `users`, `conversations`, `conversation_messages`, `orders`, `order_items`, and `order_status_histories` (16 root-migration entities in total). Legacy migrations isolated under `database/migrations/legacy_v1.0/` are not counted as current root migrations.
+The v1.1 catalog baseline documents 10 business entities. The current root migration set adds six workflow entities: `users`, `conversations`, `conversation_messages`, `orders`, `order_items`, and `order_status_histories` (16 root-migration entities in total). The v1.3 addendum adds `order_price_revisions` (17 total) and new order columns for location, rejection, and final-price confirmation. Legacy migrations isolated under `database/migrations/legacy_v1.0/` are not counted as current root migrations.
 
 Personalization remains product-linked. Order-item snapshots hold the selected option/value and agreed values independently from later edits to personalization configuration. Conversation and order relationships connect the customer, owner workspace, and order review. Existing Add-on/history structures are retained for existing records without exposing active customer selection or an admin management menu.
 
@@ -136,7 +137,7 @@ This is a description of the repository migration design; it is not a claim that
 7. The customer approves that offer or requests a revision. Any changed offer awaits a new approval.
 8. Only after approval does the order progress to payment/production stages according to current allowed transitions. Payment coordination itself is not automated.
 
-The current model defines these status values (labels may be localized in the UI): `draft`, `pending_owner_confirmation`, `awaiting_customer_approval`, `awaiting_payment`, `processing`, `crafting`, `ready_for_delivery`, `completed`, and `cancelled`. These are distinct from conversation status and do not imply payment verification.
+The current model defines these status values (labels may be localized in the UI): `draft`, `pending_owner_confirmation`, `accepted`, `rejected`, `awaiting_customer_approval`, `awaiting_payment`, `processing`, `crafting` (`Sedang Dibuat`), `ready_for_delivery`, `completed`, and `cancelled`. These are distinct from conversation status and do not imply payment verification. The v1.3 addendum defines the sale-status set, owner decision rules, final-price audit, and production flow.
 
 ## 10. Methodology, schedule, and deliverable status
 

@@ -12,9 +12,16 @@
     $baseProducts = $order->items->sum(fn ($item) => (float) $item->unit_price * (int) $item->quantity);
     $personalizationTotal = $order->items->sum(fn ($item) => (float) $item->personalization_total * (int) $item->quantity);
     $historicalAddOnTotal = $order->items->sum(fn ($item) => (float) $item->add_on_total * (int) $item->quantity);
-    $canSendQuote = $order->status === \App\Models\Order::STATUS_PENDING_OWNER && $order->customer_confirmed_at;
-    $showOwnerDecision = $order->status === \App\Models\Order::STATUS_PENDING_OWNER
+    $canSendQuote = in_array($order->status, [\App\Models\Order::STATUS_PENDING_OWNER, \App\Models\Order::STATUS_ACCEPTED], true)
+        && $order->customer_confirmed_at;
+    $canSetPrice = in_array($order->status, [\App\Models\Order::STATUS_PENDING_OWNER, \App\Models\Order::STATUS_ACCEPTED], true)
         && !$order->quote_sent_at;
+    $hasSavedFinalPrice = $order->final_price_confirmed_at !== null && !$order->quote_revision_requested_at;
+    $showOwnerDecision = in_array($order->status, [
+        \App\Models\Order::STATUS_DRAFT,
+        \App\Models\Order::STATUS_PENDING_OWNER,
+    ], true) && !$order->hasOwnerDecision();
+    $canCancelFromDecision = array_key_exists(\App\Models\Order::STATUS_CANCELLED, $availableOwnerStatuses);
     $showOperationalStatus = $availableOwnerStatuses !== [];
     $customDetailLabels = [
         'customer_name' => 'Nama pemesan',
@@ -51,11 +58,18 @@
     </p>
     @if($order->owner_accepted_at)
         <p class="muted">
-            Tindakan owner: Diterima · {{ $order->owner_accepted_at->format('d M Y, H:i') }}.
+            Keputusan owner: <strong>Diterima</strong> · {{ $order->owner_accepted_at->format('d M Y, H:i') }}.
             @if($order->customer_confirmed_at)
-                Pesanan menunggu penawaran untuk persetujuan customer.
+                Pesanan dapat dilanjutkan ke penawaran harga, pembayaran, lalu tahap Sedang Dibuat.
             @else
                 Konfirmasi customer tetap diperlukan sebelum penawaran dapat disiapkan.
+            @endif
+        </p>
+    @elseif($order->owner_rejected_at)
+        <p class="muted">
+            Keputusan owner: <strong>Ditolak</strong> · {{ $order->owner_rejected_at->format('d M Y, H:i') }}.
+            @if($order->rejection_reason)
+                Alasan: {{ $order->rejection_reason }}
             @endif
         </p>
     @endif
@@ -65,6 +79,7 @@
         <p><strong>{{ $order->user?->name ?? data_get($customDetails, 'customer_name', 'Pelanggan') }}</strong></p>
         @if($order->user?->email)<p>{{ $order->user->email }}</p>@endif
         @if($order->user?->phone)<p>{{ $order->user->phone }}</p>@endif
+        <p><strong>Lokasi pengantaran:</strong> {{ $order->locationLabel() }}</p>
         @if($order->delivery_address)
             <p><strong>Alamat pengantaran:</strong> {{ $order->delivery_address }}</p>
         @elseif($order->user?->address)
@@ -226,24 +241,61 @@
         <p class="order-review-note"><strong>Catatan owner:</strong> {{ $order->owner_note }}</p>
     @endif
 
+    @if($canSetPrice)
+        <details class="order-review-quote-form" @if($hasSavedFinalPrice) open @endif>
+            <summary>{{ $hasSavedFinalPrice ? 'Harga final tersimpan' : 'Tentukan harga final pesanan' }}</summary>
+            <form method="POST" action="{{ route('admin.orders.price', $order) }}" class="form-grid admin-compact-form">
+                @csrf
+                @method('PATCH')
+                <input type="hidden" name="return_to" value="{{ $returnTo }}">
+                <label>
+                    Harga final pesanan (Rp)
+                    <input type="number" name="final_total" min="0.01" max="100000000" step="1000"
+                           value="{{ old('final_total', $hasSavedFinalPrice ? (float) $order->total_amount : (float) ($order->subtotal_amount > 0 ? $order->subtotal_amount : data_get($customDetails, 'budget', 0))) }}"
+                           required>
+                </label>
+                <label>
+                    Catatan harga (opsional)
+                    <textarea name="owner_note" maxlength="1000" rows="2">{{ old('owner_note', $order->owner_note) }}</textarea>
+                </label>
+                <p class="muted">
+                    Harga ini hanya mengubah nilai pesanan, tidak mengubah harga katalog. Setiap perubahan dicatat pada riwayat harga.
+                    @if($hasSavedFinalPrice)
+                        Harga final tersimpan: Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}.
+                    @endif
+                </p>
+                <button class="button button-secondary" type="submit">Simpan harga final</button>
+            </form>
+        </details>
+    @endif
+
     @if($canSendQuote)
         <details class="order-review-quote-form" @if($order->quote_revision_requested_at) open @endif>
             <summary>{{ $order->quote_revision_requested_at ? 'Revisi dan kirim penawaran' : 'Susun penawaran owner' }}</summary>
             <form method="POST" action="{{ route('admin.orders.quote', $order) }}" class="form-grid admin-compact-form">
                 @csrf
                 <input type="hidden" name="return_to" value="{{ $returnTo }}">
-                <label>
-                    {{ $isCustomOrder ? 'Harga final custom (Rp)' : 'Biaya custom/penyesuaian (Rp)' }}
-                    <input type="number" name="custom_fee" min="{{ $isCustomOrder ? 1 : 0 }}" max="100000000" step="1000"
-                           value="{{ old('custom_fee', $isCustomOrder ? '' : ($quote['custom_fee'] ?? 0)) }}"
-                           {{ $isCustomOrder ? 'required' : '' }}>
-                </label>
-                <label>
-                    Keterangan biaya
-                    <input type="text" name="custom_fee_label" maxlength="120"
-                           value="{{ old('custom_fee_label', $quote['custom_fee_label'] ?? ($isCustomOrder ? 'Harga buket custom' : '')) }}"
-                           placeholder="{{ $isCustomOrder ? 'Contoh: Harga rangkaian custom' : 'Wajib diisi jika ada biaya tambahan' }}">
-                </label>
+                @if($hasSavedFinalPrice)
+                    <p class="order-review-note">
+                        Penawaran akan memakai harga final tersimpan:
+                        <strong>Rp {{ number_format((float) $order->total_amount, 0, ',', '.') }}</strong>.
+                        Ubah lewat formulir harga final di atas bila perlu.
+                    </p>
+                    <input type="hidden" name="custom_fee" value="0">
+                @else
+                    <label>
+                        {{ $isCustomOrder ? 'Harga final custom (Rp)' : 'Biaya custom/penyesuaian (Rp)' }}
+                        <input type="number" name="custom_fee" min="{{ $isCustomOrder ? 1 : -100000000 }}" max="100000000" step="1000"
+                               value="{{ old('custom_fee', $isCustomOrder ? '' : ($quote['custom_fee'] ?? 0)) }}"
+                               {{ $isCustomOrder ? 'required' : '' }}>
+                    </label>
+                    <label>
+                        Keterangan biaya
+                        <input type="text" name="custom_fee_label" maxlength="120"
+                               value="{{ old('custom_fee_label', $quote['custom_fee_label'] ?? ($isCustomOrder ? 'Harga buket custom' : '')) }}"
+                               placeholder="{{ $isCustomOrder ? 'Contoh: Harga rangkaian custom' : 'Wajib diisi jika ada biaya tambahan' }}">
+                    </label>
+                @endif
                 <label>
                     Catatan untuk customer (opsional)
                     <textarea name="owner_note" maxlength="1000" rows="2">{{ old('owner_note', $order->owner_note) }}</textarea>
@@ -269,14 +321,18 @@
                 Tindakan owner
                 <select name="action" required>
                     <option value="accepted" @selected(old('action', 'accepted') === 'accepted')>Diterima</option>
-                    <option value="cancelled" @selected(old('action') === 'cancelled')>Dibatalkan</option>
+                    <option value="rejected" @selected(old('action') === 'rejected')>Ditolak</option>
+                    @if($canCancelFromDecision)
+                        <option value="cancelled" @selected(old('action') === 'cancelled')>Dibatalkan</option>
+                    @endif
                 </select>
             </label>
             <label>
-                Catatan owner (opsional)
+                Catatan / alasan (opsional)
                 <textarea name="owner_note" maxlength="1000" rows="2">{{ old('owner_note', $order->owner_note) }}</textarea>
             </label>
-            <button class="button button-secondary" type="submit">Perbarui tahap pesanan</button>
+            <p class="muted">Keputusan disimpan sekali. Pesanan yang sudah diterima/ditolak tidak dapat diputuskan ulang. Pilihan Dibatalkan hanya tersedia selama pesanan belum diterima.</p>
+            <button class="button button-secondary" type="submit">Simpan keputusan</button>
         </form>
     @elseif($showOperationalStatus)
         <form class="form-grid admin-compact-form order-review-status-form" method="POST" action="{{ route('admin.orders.status', $order) }}">

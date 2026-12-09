@@ -2,6 +2,8 @@
 # BLOOMÉ — Flowers & Stories
 
 > **Scope amendment (v1.2):** The 10-entity catalog design below is the original baseline. The current root migration set also contains users, conversations, conversation messages, orders, order items, and order status histories. See the [v1.2 amendment](docs/PROJECT-SCOPE-AND-BASELINE-AMENDMENT-v1.2.md); do not treat the v1.1 statement that orders/customer accounts are absent as current, and do not infer production migration state from these files. Add-on tables and pivots remain for compatibility/history, but Add-on selection and management are excluded from active UI.
+>
+> **Order-recap amendment (v1.3):** Orders now also store `delivery_city`, `owner_rejected_at`, `rejection_reason`, and `final_price_confirmed_at`. A new `order_price_revisions` audit table records final-price changes. See section 9 and [DOC-022](docs/02-requirements/DOC-022-order-recap-location-decisions-v1.3.md).
 
 ## 1. Document Information
 
@@ -350,3 +352,95 @@ Spesifikasi rancangan basis data v1.1 ini telah disesuaikan secara konsisten den
 **Elsa Futri** (Backend Developer & Database Administrator)  
 **Jayanti Firdasari** (Project Manager & System Analyst)  
 Tanggal: 20 November 2026
+
+---
+
+# 9. ADDENDUM DATABASE v1.3 — ORDER RECAP, DECISIONS, AND PRICE HISTORY
+
+## 9.1 Entity relationship additions
+
+```text
+users 1──* orders 1──* order_items
+              │ 1
+              ├──* order_status_histories
+              ├──* order_price_revisions
+              └──0..1 conversations (existing relationship)
+```
+
+`delivery_city` is a denormalized snapshot of the customer's delivery location at order time. It supports fast grouping and avoids inferring location from a mutable user address. `order_price_revisions` is append-only audit data for order-level pricing.
+
+## 9.2 Migration
+
+`2026_12_11_000001_add_order_recap_and_decision_fields.php`
+
+### `orders` — added columns
+
+| Column | Type | Null | Default / index | Description |
+|---|---|---:|---|---|
+| `delivery_city` | `varchar(100)` | Yes | indexed | Kota/lokasi pengantaran yang dicantumkan pelanggan. Blank = `Lokasi belum ditentukan` in recaps. |
+| `owner_rejected_at` | `timestamp` | Yes | — | Waktu keputusan owner menolak pesanan. |
+| `rejection_reason` | `text` | Yes | — | Alasan/catatan penolakan owner. |
+| `final_price_confirmed_at` | `timestamp` | Yes | — | Waktu terakhir owner menyimpan harga final pesanan. |
+
+Existing decision/quote fields retained: `owner_accepted_at`, `owner_confirmed_at`, `customer_confirmed_at`, `quote_sent_at`, `quote_accepted_at`, `quote_revision_requested_at`, `quote_snapshot`.
+
+### `order_price_revisions` — new table
+
+| Column | Type | Null | Description |
+|---|---|---:|---|
+| `id` | `bigint unsigned` PK | No | Primary key. |
+| `order_id` | `bigint unsigned` FK | No | References `orders.id`; `ON DELETE CASCADE`. |
+| `changed_by_type` | `varchar(20)` | Yes | Actor type; currently `admin`. |
+| `changed_by_id` | `bigint unsigned` | Yes | Actor id where available. |
+| `previous_total` | `decimal(12,2)` | Yes | Total before change; nullable for first recorded value. |
+| `new_total` | `decimal(12,2)` | No | Total after change. |
+| `note` | `text` | Yes | Owner note/reason for the change. |
+| `created_at` | `timestamp` | No | Use-current timestamp. |
+
+Index: `order_price_revisions(order_id, created_at)`.
+
+## 9.3 Data rules and integrity
+
+1. `orders.total_amount` and `orders.subtotal_amount` remain decimal(12,2).
+2. `products.price` is the catalog master price. Order-level final pricing must never update `products.price`.
+3. `delivery_city` is trimmed; empty strings are stored as `NULL`.
+4. A repeat owner decision does not modify `owner_accepted_at`/`owner_rejected_at`; application validation rejects it.
+5. Rejection reason is stored on both `orders.rejection_reason` and the status-history note where supplied.
+6. An unchanged final total does not create a duplicate revision row.
+7. When a quote is rejected, `quote_snapshot.status` becomes `rejected` with a rejection timestamp.
+8. Historical order snapshots and price revisions remain readable after catalog changes.
+
+## 9.4 Recap query strategy
+
+- Dashboard/order-list filters use `orders.created_at` and `orders.delivery_city`.
+- Location grouping: `COALESCE(NULLIF(orders.delivery_city, ''), '__unassigned')`.
+- Sales statuses: `accepted`, `awaiting_payment`, `processing`, `crafting`, `ready_for_delivery`, `completed`.
+- Units: `SUM(order_items.quantity)` joined directly to orders; no product join.
+- Best sellers: group by `order_items.product_id, order_items.product_name` on sale-status orders; count distinct orders; sum item subtotal.
+- The location index supports filtered order lists and recap; date filtering benefits from the existing order/status indexes and can be extended with a dedicated composite index if data volume requires it.
+
+## 9.5 Migration execution order (current root set)
+
+The v1.1 order remains valid through `2026_11_20_000010_create_business_settings_table.php`. The current workflow migrations are:
+
+1. `2026_11_23_000001_align_products_v11_fields.php`
+2. `2026_12_06_000001_create_users_table.php`
+3. `2026_12_06_000002_create_conversations_table.php`
+4. `2026_12_06_000003_create_orders_table.php`
+5. `2026_12_06_000004_create_order_items_table.php`
+6. `2026_12_06_000005_create_order_status_histories_table.php`
+7. `2026_12_06_000006_create_conversation_messages_table.php`
+8. `2026_12_07_000001_add_price_confirmation_to_products_table.php`
+9. `2026_12_07_000002_add_order_quote_snapshots.php`
+10. `2026_12_10_000001_add_owner_accepted_at_to_orders_table.php`
+11. `2026_12_11_000001_add_order_recap_and_decision_fields.php`
+
+`database/migrations/legacy_v1.0/` remains archived and is not part of the current root migration count.
+
+## 9.6 Seeders and test data
+
+No production seed is required for the new columns. Feature tests create orders with explicit `delivery_city` and statuses, then assert recap aggregates and price revisions. Existing catalog seeders remain unchanged.
+
+## 9.7 Verification
+
+`php artisan test --compact` passed locally with 98 tests and 984 assertions. The focused recap test file covers location grouping, period filtering, sales exclusion, decision persistence/repeat protection, final-price audit, `Sedang Dibuat`, and location capture. This is local evidence, not production migration verification.

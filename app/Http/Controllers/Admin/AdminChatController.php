@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\ConversationMessage;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\User;
 use App\Rules\SafeGoogleMapsUrl;
 use App\Services\ChatMessagingService;
 use App\Services\FileUploadSanitizerService;
@@ -25,17 +26,72 @@ class AdminChatController extends Controller
 
     public function index(Request $request)
     {
-        $query = Conversation::with(['user', 'latestOrder'])
-            ->orderByDesc('owner_unread_count')
-            ->orderByDesc('last_message_at')
-            ->orderByDesc('id');
-
         $statusFilter = $request->query('status');
-        if (is_string($statusFilter) && array_key_exists($statusFilter, Conversation::STATUS_LABELS)) {
-            $query->where('status', $statusFilter);
+        if (!is_string($statusFilter) || !array_key_exists($statusFilter, Conversation::STATUS_LABELS)) {
+            $statusFilter = null;
         }
 
         $search = trim((string) $request->query('q', ''));
+
+        $customerRows = $this->filteredConversationQuery($statusFilter, $search)
+            ->selectRaw('user_id, MAX(last_message_at) as latest_message_at, SUM(owner_unread_count) as unread_total, COUNT(*) as session_count')
+            ->groupBy('user_id')
+            ->orderByRaw('SUM(owner_unread_count) DESC')
+            ->orderByRaw('MAX(last_message_at) DESC')
+            ->paginate(15)
+            ->withQueryString();
+
+        $users = User::query()
+            ->whereIn('id', $customerRows->pluck('user_id')->all())
+            ->with(['conversations' => function ($query) use ($statusFilter, $search) {
+                $this->filteredConversationQuery($statusFilter, $search, $query)
+                    ->with([
+                        'latestOrder',
+                        'orders' => fn ($orderQuery) => $orderQuery
+                            ->select(['id', 'conversation_id', 'order_code', 'status', 'total_amount', 'created_at'])
+                            ->orderByDesc('id'),
+                    ])
+                    ->orderByDesc('last_message_at')
+                    ->orderByDesc('id');
+            }])
+            ->get()
+            ->keyBy('id');
+
+        $customers = $customerRows->through(function ($row) use ($users) {
+            $user = $users->get((int) $row->user_id);
+            $sessions = $user ? $user->conversations : collect();
+            $latestOrder = $sessions
+                ->pluck('latestOrder')
+                ->filter()
+                ->sortByDesc(fn (Order $order) => $order->created_at?->getTimestamp() ?? 0)
+                ->first();
+
+            return [
+                'user' => $user,
+                'sessions' => $sessions,
+                'latest_session' => $sessions->first(),
+                'latest_order' => $latestOrder,
+                'latest_at' => $row->latest_message_at,
+                'unread_total' => (int) $row->unread_total,
+                'session_count' => (int) $row->session_count,
+            ];
+        });
+
+        $totalUnread = (int) Conversation::sum('owner_unread_count');
+        $pendingOrderReviews = Order::where('status', Order::STATUS_PENDING_OWNER)->count();
+        $statuses = Conversation::STATUS_LABELS;
+
+        return view('admin.chat.index', compact('customers', 'totalUnread', 'pendingOrderReviews', 'statuses', 'statusFilter', 'search'));
+    }
+
+    private function filteredConversationQuery(?string $statusFilter, string $search, $query = null)
+    {
+        $query ??= Conversation::query();
+
+        if ($statusFilter !== null) {
+            $query->where('status', $statusFilter);
+        }
+
         if ($search !== '') {
             $query->where(function ($builder) use ($search) {
                 $builder->where('subject', 'like', '%' . $search . '%')
@@ -50,12 +106,7 @@ class AdminChatController extends Controller
             });
         }
 
-        $conversations = $query->paginate(15)->withQueryString();
-        $totalUnread = (int) Conversation::sum('owner_unread_count');
-        $pendingOrderReviews = Order::where('status', Order::STATUS_PENDING_OWNER)->count();
-        $statuses = Conversation::STATUS_LABELS;
-
-        return view('admin.chat.index', compact('conversations', 'totalUnread', 'pendingOrderReviews', 'statuses', 'statusFilter', 'search'));
+        return $query;
     }
 
     public function show(Conversation $conversation)

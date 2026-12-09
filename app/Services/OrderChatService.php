@@ -7,6 +7,7 @@ use App\Models\Conversation;
 use App\Models\ConversationMessage;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderPriceRevision;
 use App\Models\OrderStatusHistory;
 use App\Models\Product;
 use App\Models\User;
@@ -267,6 +268,10 @@ class OrderChatService
             if (array_key_exists('delivery_address', $data)) {
                 $order->delivery_address = $data['delivery_address'];
             }
+            if (array_key_exists('delivery_city', $data)) {
+                $city = trim((string) $data['delivery_city']);
+                $order->delivery_city = $city !== '' ? $city : null;
+            }
 
             $order->save();
         });
@@ -301,6 +306,52 @@ class OrderChatService
         }
 
         if ($order->status === Order::STATUS_AWAITING_PAYMENT && $order->quote_accepted_at) {
+            return $order;
+        }
+
+        if ($order->status === Order::STATUS_ACCEPTED
+            && $order->owner_accepted_at
+            && !$order->customer_confirmed_at) {
+            $confirmed = DB::transaction(function () use ($order, $user) {
+                $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
+
+                if ($lockedOrder->status !== Order::STATUS_ACCEPTED
+                    || !$lockedOrder->owner_accepted_at
+                    || $lockedOrder->customer_confirmed_at) {
+                    return false;
+                }
+
+                $lockedOrder->update(['customer_confirmed_at' => now()]);
+
+                OrderStatusHistory::create([
+                    'order_id' => $lockedOrder->id,
+                    'changed_by_type' => 'user',
+                    'changed_by_id' => $user->id,
+                    'from_status' => Order::STATUS_ACCEPTED,
+                    'to_status' => Order::STATUS_ACCEPTED,
+                    'note' => 'Pelanggan mengonfirmasi detail pesanan setelah diterima owner.',
+                ]);
+
+                return true;
+            });
+
+            $order->refresh();
+
+            if ($confirmed && $order->conversation) {
+                $this->messaging->createMessage($order->conversation, [
+                    'sender_type' => ConversationMessage::SENDER_SYSTEM,
+                    'message_type' => ConversationMessage::TYPE_STATUS_UPDATE,
+                    'order_id' => $order->id,
+                    'body' => 'Pelanggan mengonfirmasi detail pesanan ' . $order->order_code . '. Owner dapat menyiapkan penawaran harga.',
+                    'metadata' => [
+                        'order_id' => $order->id,
+                        'order_code' => $order->order_code,
+                        'status' => $order->status,
+                        'status_label' => $order->statusLabel(),
+                    ],
+                ]);
+            }
+
             return $order;
         }
 
@@ -482,14 +533,9 @@ class OrderChatService
         Admin $admin,
         float $customFee,
         ?string $customFeeLabel,
-        ?string $ownerNote = null
+        ?string $ownerNote = null,
+        ?float $finalTotal = null
     ): Order {
-        if ($customFee < 0 || ($order->order_type === Order::TYPE_CUSTOM && $customFee <= 0)) {
-            throw ValidationException::withMessages([
-                'custom_fee' => 'Tetapkan nilai penawaran yang valid sebelum mengirim.',
-            ]);
-        }
-
         $order->loadMissing(['items.product.category']);
         $items = $order->items;
         $baseSubtotal = $order->order_type === Order::TYPE_CUSTOM
@@ -515,16 +561,32 @@ class OrderChatService
             }
         }
 
-        if ($customFee > 0 && trim((string) $customFeeLabel) === '') {
-            throw ValidationException::withMessages([
-                'custom_fee_label' => 'Jelaskan biaya custom atau penyesuaian sebelum mengirim penawaran.',
-            ]);
-        }
+        $savedFinalTotal = !$order->quote_revision_requested_at
+            && $order->final_price_confirmed_at
+            && (float) $order->total_amount > 0
+            ? round((float) $order->total_amount, 2)
+            : null;
+        $requestedFinalTotal = $finalTotal !== null ? round($finalTotal, 2) : null;
+        $total = $requestedFinalTotal ?? $savedFinalTotal ?? round($baseSubtotal + $customFee, 2);
 
-        $total = round($baseSubtotal + $customFee, 2);
         if ($total <= 0) {
             throw ValidationException::withMessages([
                 'custom_fee' => 'Total penawaran harus lebih dari Rp 0.',
+            ]);
+        }
+
+        $usesFinalTotal = $requestedFinalTotal !== null || $savedFinalTotal !== null;
+        if ($usesFinalTotal) {
+            $customFee = round($total - $baseSubtotal, 2);
+        }
+
+        if ($usesFinalTotal && round($customFee, 2) != 0.0 && trim((string) $customFeeLabel) === '') {
+            $customFeeLabel = 'Penyesuaian harga final owner';
+        }
+
+        if (round($customFee, 2) != 0.0 && trim((string) $customFeeLabel) === '') {
+            throw ValidationException::withMessages([
+                'custom_fee_label' => 'Jelaskan biaya custom atau penyesuaian sebelum mengirim penawaran.',
             ]);
         }
 
@@ -548,7 +610,7 @@ class OrderChatService
             ])->values()->all(),
             'base_subtotal' => $baseSubtotal,
             'custom_fee' => round($customFee, 2),
-            'custom_fee_label' => $customFee > 0 ? trim((string) $customFeeLabel) : null,
+            'custom_fee_label' => round($customFee, 2) != 0.0 ? trim((string) $customFeeLabel) : null,
             'delivery_fee' => null,
             'delivery_fee_label' => 'Menunggu konfirmasi',
             'total_amount' => $total,
@@ -557,13 +619,16 @@ class OrderChatService
 
         DB::transaction(function () use ($order, $admin, $baseSubtotal, $total, $ownerNote, $quoteSnapshot, $quoteAt): void {
             $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
-            if ($lockedOrder->status !== Order::STATUS_PENDING_OWNER || !$lockedOrder->customer_confirmed_at) {
+            if (!in_array($lockedOrder->status, [Order::STATUS_PENDING_OWNER, Order::STATUS_ACCEPTED], true)
+                || !$lockedOrder->customer_confirmed_at) {
                 throw ValidationException::withMessages([
-                    'order' => 'Pesanan harus dikirim customer untuk ditinjau sebelum owner mengirim penawaran.',
+                    'order' => 'Pesanan harus diterima/dikirim customer untuk ditinjau sebelum owner mengirim penawaran.',
                 ]);
             }
 
             $fromStatus = $lockedOrder->status;
+            $previousTotal = round((float) $lockedOrder->total_amount, 2);
+
             $lockedOrder->update([
                 'status' => Order::STATUS_AWAITING_CUSTOMER_APPROVAL,
                 'subtotal_amount' => $baseSubtotal,
@@ -572,8 +637,21 @@ class OrderChatService
                 'quote_sent_at' => $quoteAt,
                 'quote_revision_requested_at' => null,
                 'owner_confirmed_at' => $quoteAt,
+                'owner_accepted_at' => $lockedOrder->owner_accepted_at ?? $quoteAt,
+                'final_price_confirmed_at' => $quoteAt,
                 'owner_note' => $ownerNote,
             ]);
+
+            if ($previousTotal !== round($total, 2)) {
+                OrderPriceRevision::create([
+                    'order_id' => $lockedOrder->id,
+                    'changed_by_type' => 'admin',
+                    'changed_by_id' => $admin->id,
+                    'previous_total' => $previousTotal,
+                    'new_total' => $total,
+                    'note' => $ownerNote ?: 'Harga final ditetapkan saat penawaran dikirim.',
+                ]);
+            }
 
             OrderStatusHistory::create([
                 'order_id' => $lockedOrder->id,
@@ -599,6 +677,66 @@ class OrderChatService
         return $order;
     }
 
+    public function updateFinalPriceByOwner(
+        Order $order,
+        Admin $admin,
+        float $finalTotal,
+        ?string $ownerNote = null
+    ): Order {
+        if ($finalTotal <= 0) {
+            throw ValidationException::withMessages([
+                'final_total' => 'Harga final harus lebih dari Rp 0.',
+            ]);
+        }
+
+        DB::transaction(function () use ($order, $admin, $finalTotal, $ownerNote): void {
+            $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
+
+            if (!in_array($lockedOrder->status, [Order::STATUS_PENDING_OWNER, Order::STATUS_ACCEPTED], true)) {
+                throw ValidationException::withMessages([
+                    'final_total' => 'Harga final hanya dapat diubah sebelum penawaran dikirim.',
+                ]);
+            }
+
+            if ($lockedOrder->quote_sent_at && !$lockedOrder->quote_accepted_at) {
+                throw ValidationException::withMessages([
+                    'final_total' => 'Penawaran sudah dikirim. Gunakan revisi penawaran untuk mengubah harga.',
+                ]);
+            }
+
+            $previousTotal = round((float) $lockedOrder->total_amount, 2);
+            if ($previousTotal === round($finalTotal, 2)) {
+                return;
+            }
+
+            $lockedOrder->update([
+                'total_amount' => round($finalTotal, 2),
+                'final_price_confirmed_at' => now(),
+                'owner_note' => $ownerNote ?? $lockedOrder->owner_note,
+            ]);
+
+            OrderPriceRevision::create([
+                'order_id' => $lockedOrder->id,
+                'changed_by_type' => 'admin',
+                'changed_by_id' => $admin->id,
+                'previous_total' => $previousTotal,
+                'new_total' => round($finalTotal, 2),
+                'note' => $ownerNote ?: 'Harga final pesanan disesuaikan owner.',
+            ]);
+
+            OrderStatusHistory::create([
+                'order_id' => $lockedOrder->id,
+                'changed_by_type' => 'admin',
+                'changed_by_id' => $admin->id,
+                'from_status' => $lockedOrder->status,
+                'to_status' => $lockedOrder->status,
+                'note' => 'Harga final pesanan disimpan: Rp ' . number_format($finalTotal, 0, ',', '.') . '.',
+            ]);
+        });
+
+        return $order->refresh();
+    }
+
     public function updateStatusByOwner(Order $order, Admin $admin, string $newStatus, ?string $ownerNote = null): Order
     {
         $allowed = array_keys(Order::ownerManageableStatuses());
@@ -606,7 +744,8 @@ class OrderChatService
             throw ValidationException::withMessages(['status' => 'Status pesanan tidak valid.']);
         }
 
-        if ($order->quote_sent_at && !$order->quote_accepted_at && $newStatus !== Order::STATUS_CANCELLED) {
+        if ($order->quote_sent_at && !$order->quote_accepted_at
+            && !in_array($newStatus, [Order::STATUS_CANCELLED, Order::STATUS_REJECTED], true)) {
             throw ValidationException::withMessages([
                 'status' => 'Pesanan tidak dapat diproses sebelum customer menyetujui penawaran.',
             ]);
@@ -619,7 +758,8 @@ class OrderChatService
 
         DB::transaction(function () use ($order, $admin, $newStatus, $ownerNote) {
             $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
-            if ($lockedOrder->quote_sent_at && !$lockedOrder->quote_accepted_at && $newStatus !== Order::STATUS_CANCELLED) {
+            if ($lockedOrder->quote_sent_at && !$lockedOrder->quote_accepted_at
+                && !in_array($newStatus, [Order::STATUS_CANCELLED, Order::STATUS_REJECTED], true)) {
                 throw ValidationException::withMessages([
                     'status' => 'Pesanan tidak dapat diproses sebelum customer menyetujui penawaran.',
                 ]);
@@ -685,51 +825,70 @@ class OrderChatService
 
     public function recordOwnerDecision(Order $order, Admin $admin, string $action, ?string $ownerNote = null): Order
     {
-        if ($action === 'cancelled') {
-            return $this->updateStatusByOwner($order, $admin, Order::STATUS_CANCELLED, $ownerNote);
+        if (!in_array($action, ['accepted', 'rejected'], true)) {
+            throw ValidationException::withMessages(['action' => 'Keputusan owner tidak valid.']);
         }
 
-        if ($action !== 'accepted') {
-            throw ValidationException::withMessages(['action' => 'Tindakan owner tidak valid.']);
-        }
+        $decisionAt = now();
+        $targetStatus = $action === 'accepted' ? Order::STATUS_ACCEPTED : Order::STATUS_REJECTED;
 
-        $accepted = DB::transaction(function () use ($order, $admin, $ownerNote): bool {
+        DB::transaction(function () use ($order, $admin, $action, $ownerNote, $decisionAt, $targetStatus): void {
             $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
-            if ($lockedOrder->status !== Order::STATUS_PENDING_OWNER
-                || $lockedOrder->quote_sent_at) {
+
+            if (!in_array($lockedOrder->status, [Order::STATUS_DRAFT, Order::STATUS_PENDING_OWNER], true)) {
                 throw ValidationException::withMessages([
-                    'action' => 'Pesanan hanya dapat diterima owner sebelum penawaran dikirim.',
+                    'action' => 'Pesanan ini sudah diputuskan atau tidak berada pada tahap yang dapat diputuskan owner.',
                 ]);
             }
 
-            if ($lockedOrder->owner_accepted_at) {
-                return false;
+            if ($lockedOrder->hasOwnerDecision()) {
+                throw ValidationException::withMessages([
+                    'action' => 'Keputusan owner untuk pesanan ini sudah tercatat dan tidak dapat diubah.',
+                ]);
             }
 
-            $lockedOrder->update([
-                'owner_accepted_at' => now(),
+            $fromStatus = $lockedOrder->status;
+            $updates = [
+                'status' => $targetStatus,
                 'owner_note' => $ownerNote ?? $lockedOrder->owner_note,
-            ]);
+            ];
+
+            if ($action === 'accepted') {
+                $updates['owner_accepted_at'] = $decisionAt;
+            } else {
+                $updates['owner_rejected_at'] = $decisionAt;
+                $updates['rejection_reason'] = $ownerNote;
+                if ($lockedOrder->quote_sent_at) {
+                    $snapshot = $lockedOrder->quote_snapshot ?? [];
+                    $snapshot['status'] = 'rejected';
+                    $snapshot['rejected_at'] = $decisionAt->toIso8601String();
+                    $updates['quote_snapshot'] = $snapshot;
+                }
+            }
+
+            $lockedOrder->update($updates);
 
             OrderStatusHistory::create([
                 'order_id' => $lockedOrder->id,
                 'changed_by_type' => 'admin',
                 'changed_by_id' => $admin->id,
-                'from_status' => $lockedOrder->status,
-                'to_status' => $lockedOrder->status,
-                'note' => $ownerNote ?: ($lockedOrder->customer_confirmed_at
-                    ? 'Owner menerima pesanan dan akan menyiapkan penawaran.'
-                    : 'Owner menerima pesanan; konfirmasi customer tetap diperlukan sebelum penawaran dapat disiapkan.'),
+                'from_status' => $fromStatus,
+                'to_status' => $targetStatus,
+                'note' => $ownerNote ?: ($action === 'accepted'
+                    ? 'Owner menerima pesanan.'
+                    : 'Owner menolak pesanan.'),
             ]);
-
-            return true;
         });
 
         $order->refresh();
-        if ($accepted && $order->conversation) {
-            $message = $order->customer_confirmed_at
-                ? 'Owner menerima pesanan ' . $order->order_code . ' dan akan menyiapkan penawaran.'
-                : 'Owner menerima pesanan ' . $order->order_code . '; konfirmasi customer tetap diperlukan sebelum penawaran dapat disiapkan.';
+        if ($order->conversation) {
+            $message = $action === 'accepted'
+                ? 'Owner menerima pesanan ' . $order->order_code . '. Pesanan dapat dilanjutkan ke penawaran harga dan tahap Sedang Dibuat.'
+                : 'Owner menolak pesanan ' . $order->order_code . '.';
+
+            if ($ownerNote) {
+                $message .= ' Catatan owner: ' . $ownerNote;
+            }
 
             $this->messaging->createMessage($order->conversation, [
                 'sender_type' => ConversationMessage::SENDER_SYSTEM,
@@ -741,8 +900,7 @@ class OrderChatService
                     'order_code' => $order->order_code,
                     'status' => $order->status,
                     'status_label' => $order->statusLabel(),
-                    'owner_decision' => 'accepted',
-                    'customer_confirmation_required' => !$order->customer_confirmed_at,
+                    'owner_decision' => $action,
                 ],
             ]);
         }

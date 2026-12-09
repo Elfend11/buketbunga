@@ -5,13 +5,13 @@
     <div>
         <h1>Manajemen Pesanan</h1>
         <p class="muted">Konfirmasi pesanan pelanggan, tetapkan harga final, dan perbarui status produksi/pengiriman.</p>
-    </header>
-</div>
+    </div>
+</header>
 
-<form class="admin-filter-form" method="GET" action="{{ route('admin.orders.index') }}">
+<form class="admin-filter-form admin-filter-form--reports" method="GET" action="{{ route('admin.orders.index') }}">
     <label>
-        Cari kode / pelanggan
-        <input type="search" name="q" value="{{ $search }}" placeholder="Kode pesanan, nama, atau email">
+        Cari kode / pelanggan / lokasi
+        <input type="search" name="q" value="{{ $search }}" placeholder="Kode pesanan, nama, email, atau kota">
     </label>
     <label>
         Status
@@ -22,8 +22,28 @@
             @endforeach
         </select>
     </label>
+    <label>
+        Lokasi
+        <select name="location">
+            <option value="">Semua lokasi</option>
+            @foreach($locationOptions as $locationOption)
+                @php
+                    $locationValue = $locationOption === \App\Models\Order::UNASSIGNED_LOCATION_LABEL ? '__unassigned' : $locationOption;
+                @endphp
+                <option value="{{ $locationValue }}" @selected($locationFilter === $locationValue)>{{ $locationOption }}</option>
+            @endforeach
+        </select>
+    </label>
+    <label>
+        Tanggal mulai
+        <input type="date" name="date_from" value="{{ $dateFrom }}">
+    </label>
+    <label>
+        Tanggal akhir
+        <input type="date" name="date_to" value="{{ $dateTo }}">
+    </label>
     <button class="button" type="submit">Terapkan</button>
-    @if($search !== '' || $statusFilter)
+    @if($search !== '' || $statusFilter || $locationFilter || $dateFrom || $dateTo)
         <a class="chat-inline-link" href="{{ route('admin.orders.index') }}">Reset filter</a>
     @endif
 </form>
@@ -41,6 +61,7 @@
                     <th>Kode</th>
                     <th>Pelanggan</th>
                     <th>Jenis</th>
+                    <th>Lokasi</th>
                     <th>Item</th>
                     <th>Harga / penawaran</th>
                     <th>Status</th>
@@ -62,6 +83,12 @@
                             @if($order->user?->email)<div class="muted">{{ $order->user->email }}</div>@endif
                         </td>
                         <td>{{ $order->order_type === \App\Models\Order::TYPE_CUSTOM ? 'Custom' : 'Katalog' }}</td>
+                        <td>
+                            <span class="{{ $order->delivery_city ? '' : 'muted' }}">{{ $order->locationLabel() }}</span>
+                            @if($order->delivery_address)
+                                <div class="muted">{{ \Illuminate\Support\Str::limit($order->delivery_address, 55) }}</div>
+                            @endif
+                        </td>
                         <td>{{ $order->items->count() }}</td>
                         <td>
                             @if($hasQuote)

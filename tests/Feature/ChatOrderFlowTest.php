@@ -1123,8 +1123,8 @@ class ChatOrderFlowTest extends TestCase
             ->assertSee('name="action"', false)
             ->assertSee('accepted')
             ->assertSee('Diterima')
-            ->assertSee('cancelled')
-            ->assertSee('Dibatalkan');
+            ->assertSee('rejected')
+            ->assertSee('Ditolak');
 
         $this->actingAs($admin, 'admin')
             ->from(route('admin.orders.show', $order))
@@ -1143,6 +1143,7 @@ class ChatOrderFlowTest extends TestCase
 
         $this->assertNull($order->fresh()->owner_accepted_at);
         $this->assertSame(Order::STATUS_PENDING_OWNER, $order->fresh()->status);
+        $this->assertFalse($order->fresh()->hasOwnerDecision());
 
         $this->actingAs($admin, 'admin')
             ->from(route('admin.orders.show', $order))
@@ -1154,12 +1155,12 @@ class ChatOrderFlowTest extends TestCase
 
         $order->refresh();
         $this->assertNotNull($order->owner_accepted_at);
-        $this->assertSame(Order::STATUS_PENDING_OWNER, $order->status);
+        $this->assertSame(Order::STATUS_ACCEPTED, $order->status);
         $this->assertFalse($order->hasAcceptedQuote());
         $this->assertDatabaseHas('order_status_histories', [
             'order_id' => $order->id,
             'from_status' => Order::STATUS_PENDING_OWNER,
-            'to_status' => Order::STATUS_PENDING_OWNER,
+            'to_status' => Order::STATUS_ACCEPTED,
             'note' => 'Pesanan diterima untuk disiapkan penawarannya.',
         ]);
         $this->assertDatabaseHas('conversation_messages', [
@@ -1172,21 +1173,22 @@ class ChatOrderFlowTest extends TestCase
         $this->actingAs($admin, 'admin')
             ->get(route('admin.orders.show', $order))
             ->assertOk()
-            ->assertSee('Tindakan owner: Diterima');
+            ->assertSee('Keputusan owner:')
+            ->assertSee('Diterima');
 
         $this->actingAs($user, 'web')
             ->get(route('orders.show', $order))
             ->assertOk()
             ->assertSee('Owner menerima pesanan pada')
-            ->assertSee('Menunggu konfirmasi owner');
+            ->assertSee('Diterima');
     }
 
-    public function test_owner_can_cancel_order_from_owner_decision_dropdown(): void
+    public function test_owner_can_reject_order_from_owner_decision_dropdown(): void
     {
-        $admin = $this->makeAdmin('decision-cancel-owner@example.test');
-        $user = $this->makeUser('decision-cancel-customer@example.test');
+        $admin = $this->makeAdmin('decision-reject-owner@example.test');
+        $user = $this->makeUser('decision-reject-customer@example.test');
         $conversation = $this->makeConversation($user);
-        $product = $this->makeProduct('Buket Dibatalkan Owner');
+        $product = $this->makeProduct('Buket Ditolak Owner');
 
         $this->actingAs($user, 'web')->post(route('chat.pick_product', $conversation), [
             'product_id' => $product->id,
@@ -1197,18 +1199,30 @@ class ChatOrderFlowTest extends TestCase
         $this->actingAs($admin, 'admin')
             ->from(route('admin.orders.show', $order))
             ->patch(route('admin.orders.status', $order), [
-                'action' => 'cancelled',
+                'action' => 'rejected',
                 'owner_note' => 'Pesanan tidak dapat dipenuhi.',
             ])
             ->assertRedirect(route('admin.orders.show', $order));
 
-        $this->assertSame(Order::STATUS_CANCELLED, $order->fresh()->status);
+        $order->refresh();
+        $this->assertSame(Order::STATUS_REJECTED, $order->status);
+        $this->assertNotNull($order->owner_rejected_at);
+        $this->assertSame('Pesanan tidak dapat dipenuhi.', $order->rejection_reason);
+        $this->assertSame('Pesanan ditolak owner', $order->priceStatusLabel());
         $this->assertDatabaseHas('order_status_histories', [
             'order_id' => $order->id,
             'from_status' => Order::STATUS_PENDING_OWNER,
-            'to_status' => Order::STATUS_CANCELLED,
+            'to_status' => Order::STATUS_REJECTED,
             'note' => 'Pesanan tidak dapat dipenuhi.',
         ]);
+
+        $this->actingAs($admin, 'admin')
+            ->from(route('admin.orders.show', $order))
+            ->patch(route('admin.orders.status', $order), [
+                'action' => 'accepted',
+            ])
+            ->assertSessionHasErrors('action');
+        $this->assertSame(Order::STATUS_REJECTED, $order->fresh()->status);
     }
 
     public function test_owner_can_accept_legacy_pending_order_without_customer_confirmation_timestamp(): void
@@ -1231,8 +1245,8 @@ class ChatOrderFlowTest extends TestCase
             ->assertOk()
             ->assertSee('value="accepted"', false)
             ->assertSee('Diterima')
-            ->assertSee('value="cancelled"', false)
-            ->assertSee('Dibatalkan');
+            ->assertSee('value="rejected"', false)
+            ->assertSee('Ditolak');
 
         $this->actingAs($admin, 'admin')
             ->from(route('admin.orders.show', $order))
@@ -1242,18 +1256,18 @@ class ChatOrderFlowTest extends TestCase
             ->assertRedirect(route('admin.orders.show', $order));
 
         $order->refresh();
-        $this->assertSame(Order::STATUS_PENDING_OWNER, $order->status);
+        $this->assertSame(Order::STATUS_ACCEPTED, $order->status);
         $this->assertNull($order->customer_confirmed_at);
         $this->assertNotNull($order->owner_accepted_at);
         $this->assertDatabaseHas('order_status_histories', [
             'order_id' => $order->id,
             'from_status' => Order::STATUS_PENDING_OWNER,
-            'to_status' => Order::STATUS_PENDING_OWNER,
-            'note' => 'Owner menerima pesanan; konfirmasi customer tetap diperlukan sebelum penawaran dapat disiapkan.',
+            'to_status' => Order::STATUS_ACCEPTED,
+            'note' => 'Owner menerima pesanan.',
         ]);
         $this->assertDatabaseHas('conversation_messages', [
             'order_id' => $order->id,
-            'body' => 'Owner menerima pesanan ' . $order->order_code . '; konfirmasi customer tetap diperlukan sebelum penawaran dapat disiapkan.',
+            'body' => 'Owner menerima pesanan ' . $order->order_code . '. Pesanan dapat dilanjutkan ke penawaran harga dan tahap Sedang Dibuat.',
         ]);
 
         $this->actingAs($admin, 'admin')
@@ -1266,7 +1280,8 @@ class ChatOrderFlowTest extends TestCase
         $this->actingAs($admin, 'admin')
             ->get(route('admin.orders.show', $order))
             ->assertOk()
-            ->assertSee('Tindakan owner: Diterima')
+            ->assertSee('Keputusan owner:')
+            ->assertSee('Diterima')
             ->assertSee('Konfirmasi customer tetap diperlukan sebelum penawaran dapat disiapkan.');
 
         $this->actingAs($user, 'web')
